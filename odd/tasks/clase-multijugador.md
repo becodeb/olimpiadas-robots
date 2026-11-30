@@ -30,6 +30,12 @@ Teacher-controlled phases from the projector page: Llegada → Entrenar → Desa
 countdown → Torneo (brains frozen, server plays the whole cup instantly, semis + final shown live with
 bets and cheers, each student sees how far their robot got) → Premios. Teacher can advance any phase early.
 
+## Single class, no join code (user decision 2026-11-30)
+Only ONE class plays it. No class code: students open the site, name their robot and are in.
+The server auto-creates a single class on startup; the teacher authenticates on `/proyector` with a
+secret `TEACHER_KEY` (Coolify env var). "Empezar una clase nueva" archives the current one and resets.
+Class creation through the public API is disabled.
+
 ## Constraints
 - No real student names stored. Teacher can remove/rename an inappropriate robot name.
 - Never depends on the projector: everything is visible on each student's screen.
