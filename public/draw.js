@@ -687,6 +687,8 @@
         cx = w / 2 - mx0 * k;
         cy = h / 2 - my0 * k;
         R = C.RING_R * k;
+        ctx.fillStyle = '#2E2C38';
+        ctx.fillRect(0, 0, w, h);
       }
       drawRing(ctx, cx, cy, R, { noLines: true });
       const P = (p) => [cx + p.x * k, cy + p.y * k];

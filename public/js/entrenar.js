@@ -334,7 +334,7 @@ ${lines.join('\n')}
     if (sheetFocus && sheetFocus.isConnected && sheetFocus.focus) sheetFocus.focus();
   };
 
-  App.Train = { teachFrom(sit, a) { return { id: App.S.nextId++, f: sit.f.slice(), a, g: { me: sit.me, rv: sit.rv } }; }, newSituation };
+  App.Train = { state: L, render, teachFrom(sit, a) { return { id: App.S.nextId++, f: sit.f.slice(), a, g: { me: sit.me, rv: sit.rv } }; }, newSituation };
   App.views.entrenar = { render, leave() { L.anim = false; L.say = null; L.mood = 'neutral'; } };
   window.addEventListener('resize', () => { if (!$('#sheet').hidden && L.tab === 'mapa') drawMap($('#mapCv'), App.model()); });
 })();

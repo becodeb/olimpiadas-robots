@@ -518,7 +518,7 @@
     /* Class mode plugs in here: play a recording that came from the server. */
     playRecording(rec, o) {
       stopAll();
-      return new Theater($('#ringCv'), rec, o);
+      return new Theater((o && o.cv) || $("#ringCv"), rec, o);
     },
   };
   function openReplay(last) {
