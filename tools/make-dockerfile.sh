@@ -6,7 +6,11 @@ cd "$(dirname "$0")/.."
 mkdir -p deploy
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-tar czf "$tmp/app.tgz" --exclude='server/test' --exclude='*.test.mjs' public server
+# Only committed code is deployed (never half-written work in the tree).
+ref="${1:-HEAD}"
+git archive --format=tar "$ref" public server | tar x -C "$tmp"
+rm -rf "$tmp/server/test"
+tar czf "$tmp/app.tgz" -C "$tmp" public server
 base64 -w 60000 "$tmp/app.tgz" > "$tmp/app.b64"
 {
   echo 'FROM node:22-alpine'
