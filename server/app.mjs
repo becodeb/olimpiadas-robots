@@ -1,6 +1,8 @@
 // Olimpíadas de Robots class server: HTTP API, SSE and static files. Built-in modules only.
 import http from 'node:http';
 import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Core from './core-bridge.mjs';
 import { Store } from './store.mjs';
@@ -8,7 +10,8 @@ import { pickCode } from './words.mjs';
 import { createStatic } from './static.mjs';
 import {
   START_POINTS, BET_AMOUNTS, elo, uniqueName, decisiveCause, funnyLines, duelFeedText, summarizeDuel, voteCounts,
-  publicPlayer, finalState, publicFinal, settleBets,
+  publicPlayer, settleBets, betTotals, isRudeName, playerStyle, seedOrder, bracketSize, funnyMoments, torneoView,
+  computeAwards, ROUND_NAMES,
 } from './game.mjs';
 
 const MAX_BODY = 64 * 1024;
@@ -19,6 +22,8 @@ const MAX_NOTIFICATIONS = 20;
 const REC_CACHE = 20;
 const PING_MS = 20000;
 const PORRAS = ['vamos', 'ole', 'uh', 'aplauso'];
+const PHASES = ['llegada', 'entrenar', 'desafios', 'aviso', 'torneo', 'premios'];
+const MAX_MOMENTS = 60;
 
 class HttpError extends Error {
   constructor(status, message) {
@@ -43,7 +48,11 @@ export function createServer(opts = {}) {
     dataDir: opts.dataDir ?? env.DATA_DIR ?? './data',
     publicDir: opts.publicDir ?? fileURLToPath(new URL('../public/', import.meta.url)),
     now: opts.now ?? Date.now,
-    finalBetMs: num(opts.finalBetMs ?? env.FINAL_BET_MS, 25000),
+    avisoMs: num(opts.avisoMs ?? env.AVISO_MS, 5 * 60 * 1000),
+    torneoBetMs: num(opts.torneoBetMs ?? env.TORNEO_BET_MS, 20000),
+    torneoRevealMs: num(opts.torneoRevealMs ?? env.TORNEO_REVEAL_MS, 6000),
+    torneoGapMs: num(opts.torneoGapMs ?? env.TORNEO_GAP_MS, 6000),
+    torneoLeadMs: num(opts.torneoLeadMs ?? env.TORNEO_LEAD_MS, 3000),
     challengeCooldownMs: num(opts.challengeCooldownMs ?? env.CHALLENGE_COOLDOWN_MS, 8000),
     porraCooldownMs: num(opts.porraCooldownMs ?? env.PORRA_COOLDOWN_MS, 1500),
     writeDebounceMs: num(opts.writeDebounceMs, 1000),
@@ -52,22 +61,55 @@ export function createServer(opts = {}) {
   };
   const now = () => cfg.now();
 
+  /* The teacher key: env TEACHER_KEY, else a key generated once and kept in DATA_DIR/teacher-key.txt. */
+  function resolveTeacherKey() {
+    const given = opts.teacherKey ?? env.TEACHER_KEY;
+    if (given) return String(given);
+    const file = path.resolve(cfg.dataDir, 'teacher-key.txt');
+    try {
+      const k = fs.readFileSync(file, 'utf8').trim();
+      if (k.length >= 8) return k;
+    } catch {
+      /* no key yet */
+    }
+    const k = hex(16);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, k + '\n', { mode: 0o600 });
+    if (!cfg.quiet) console.log(`No había TEACHER_KEY: se generó una clave docente y se guardó en ${file}`);
+    return k;
+  }
+  cfg.teacherKey = resolveTeacherKey();
+
   const store = new Store({
     dir: cfg.dataDir,
     debounceMs: cfg.writeDebounceMs,
     maxAgeMs: cfg.maxAgeMs,
-    onLoad: (cls) => scheduleFinal(cls),
+    onLoad: (cls) => scheduleTorneo(cls),
   });
   store.init();
   const serveStatic = createStatic(cfg.publicDir);
   const recCache = new Map(); // "CODE:duelId" -> recording
-  const classCreations = [];
+
+  /* ---------- the one active class ---------- */
+  function createClass() {
+    const t = now();
+    const code = pickCode(store.codes);
+    const cls = {
+      code, createdAt: t, touchedAt: t, phase: 'llegada', avisoEndsAt: null, players: {}, duels: [], snaps: {},
+      torneo: null, feed: [], moments: [], awards: null,
+    };
+    store.add(cls);
+    return cls;
+  }
+  let activeCode = store.newestCode() || createClass().code;
+  const active = () => store.get(activeCode) || (activeCode = createClass().code, store.get(activeCode));
+  active();
 
   /* ---------- helpers ---------- */
   function getClass(code) {
     const cls = store.get(String(code).toUpperCase());
-    if (!cls) fail(404, 'No encontramos esa clase. Revisá el código.');
-    tickFinal(cls);
+    if (!cls) fail(404, 'No encontramos esa clase.');
+    tickTorneo(cls);
     if (now() - cls.touchedAt > 3600e3) {
       cls.touchedAt = now();
       store.markDirty(cls);
@@ -80,8 +122,8 @@ export function createServer(opts = {}) {
     if (!safeEq(req.headers['x-key'] || '', p.key)) fail(403, 'Esa llave no es de este robot.');
     return p;
   }
-  function authTeacher(cls, req) {
-    if (!safeEq(req.headers['x-teacher-key'] || '', cls.teacherKey)) fail(403, 'Solo el o la docente puede hacer esto.');
+  function authTeacher(req) {
+    if (!safeEq(req.headers['x-teacher-key'] || '', cfg.teacherKey)) fail(403, 'Solo el o la docente puede hacer esto.');
   }
   function takenNames(cls, exceptId) {
     const s = new Set();
@@ -104,8 +146,8 @@ export function createServer(opts = {}) {
     if (cls.feed.length > MAX_FEED) cls.feed.splice(0, cls.feed.length - MAX_FEED);
     emit(cls, 'feed', item);
   }
-  function notify(p, text, duelId) {
-    p.notifications.push({ at: now(), text, duelId: duelId ?? null });
+  function notify(p, text, duelId, matchId) {
+    p.notifications.push({ at: now(), text, duelId: duelId ?? null, matchId: matchId ?? null });
     if (p.notifications.length > MAX_NOTIFICATIONS) p.notifications.splice(0, p.notifications.length - MAX_NOTIFICATIONS);
   }
   const dirty = (cls) => store.markDirty(cls);
@@ -121,7 +163,7 @@ export function createServer(opts = {}) {
   function gcSnaps(cls) {
     const used = new Set();
     for (const d of cls.duels) d.refs.forEach((r) => used.add(r));
-    if (cls.final) cls.final.refs.forEach((r) => used.add(r));
+    if (cls.torneo) for (const m of cls.torneo.matches) (m.refs || []).forEach((r) => used.add(r));
     for (const r of Object.keys(cls.snaps)) if (!used.has(r)) delete cls.snaps[r];
   }
   function recordFromRefs(cls, refs) {
@@ -140,65 +182,199 @@ export function createServer(opts = {}) {
     if (recCache.size > REC_CACHE) recCache.delete(recCache.keys().next().value);
     return rec;
   }
-  function finalRecording(cls) {
-    if (!cls.rt.finalRec || cls.rt.finalRec.id !== cls.final.id) {
-      cls.rt.finalRec = { id: cls.final.id, rec: recordFromRefs(cls, cls.final.refs) };
-    }
-    return cls.rt.finalRec.rec;
+  function matchRecording(cls, m) {
+    const rt = cls.rt;
+    let rec = rt.torneoRecs.get(m.id);
+    if (rec) rt.torneoRecs.delete(m.id);
+    else rec = recordFromRefs(cls, m.refs);
+    rt.torneoRecs.set(m.id, rec);
+    if (rt.torneoRecs.size > 8) rt.torneoRecs.delete(rt.torneoRecs.keys().next().value);
+    return rec;
   }
 
-  /* ---------- final lifecycle ---------- */
-  function scheduleFinal(cls) {
+  /* ---------- phases ---------- */
+  function emitPhase(cls) {
+    emit(cls, 'fase', { phase: cls.phase, avisoEndsAt: cls.avisoEndsAt, serverNow: now() });
+  }
+  const PHASE_FEED = {
+    llegada: null,
+    entrenar: 'A entrenar: ¡enseñenle a sus robots!',
+    desafios: '¡Se abrieron los desafíos!',
+    aviso: '¡Últimos 5 minutos para entrenar!',
+    premios: '¡Hora de los premios!',
+  };
+  function setPhase(cls, phase) {
+    cls.phase = phase;
+    cls.avisoEndsAt = phase === 'aviso' ? now() + cfg.avisoMs : null;
+    if (phase === 'premios') cls.awards = computeAwards(cls);
+    else cls.awards = null;
+    if (PHASE_FEED[phase]) pushFeed(cls, PHASE_FEED[phase]);
+    emitPhase(cls);
+    dirty(cls);
+  }
+
+  /* ---------- the cup ("Copa") ---------- */
+  const roundName = (t, round) => ROUND_NAMES[2 ** (t.rounds - round)] || 'Ronda';
+  function scheduleTorneo(cls) {
     cls.rt.timers.forEach(clearTimeout);
     cls.rt.timers = [];
-    const f = cls.final;
-    if (!f) return;
-    for (const at of [f.startsAt, f.endsAt]) {
+    const t = cls.torneo;
+    if (!t) return;
+    const points = new Set(Object.values(t.revealAt));
+    for (const m of t.matches) if (m.live) [m.betOpensAt, m.startsAt, m.endsAt].forEach((x) => points.add(x));
+    for (const at of points) {
       const delay = at - now();
       if (delay > 0 && delay < 2 ** 31 - 1) {
-        const t = setTimeout(() => tickFinal(cls), delay + 5);
-        t.unref();
-        cls.rt.timers.push(t);
+        const timer = setTimeout(() => tickTorneo(cls), delay + 5);
+        timer.unref();
+        cls.rt.timers.push(timer);
       }
     }
   }
-  function tickFinal(cls) {
-    const f = cls.final;
-    if (!f) return;
-    const state = finalState(f, now());
-    if (state === 'terminada' && !f.settled) settleFinal(cls);
-    const tag = f.id + ':' + state;
-    if (cls.rt.finalEmitted !== tag) {
-      cls.rt.finalEmitted = tag;
-      emit(cls, 'final', publicFinal(f, now()));
+  function tickTorneo(cls) {
+    const t = cls.torneo;
+    if (!t) return;
+    const n = now();
+    for (const m of t.matches) if (m.live && !m.settled && n >= m.endsAt) settleMatch(cls, m);
+    const last = t.matches[t.matches.length - 1];
+    if (last.settled && cls.phase === 'torneo') finishCup(cls);
+    const view = torneoView(t, n);
+    const sig = view.matches.map((m) => m.state + (m.a || '') + (m.b || '') + (m.winner || '')).join('|');
+    if (cls.rt.torneoEmitted !== sig) {
+      cls.rt.torneoEmitted = sig;
+      emit(cls, 'torneo', view);
     }
   }
-  function settleFinal(cls) {
-    const f = cls.final;
-    f.settled = true;
-    f.results = settleBets(f, cls.players);
-    for (const [id, delta] of Object.entries(f.results)) {
+  function settleMatch(cls, m) {
+    m.settled = true;
+    m.winnerSide = m.winner === m.a ? 'a' : 'b';
+    m.results = settleBets(m, cls.players);
+    const t = cls.torneo;
+    const nameOf = (id) => (t.entrants[id] || {}).name || '?';
+    const label = roundName(t, m.round);
+    for (const [id, delta] of Object.entries(m.results)) {
       const p = cls.players[id];
       if (!p) continue;
-      if (f.winnerSide === null) notify(p, 'Empate en la final: te devolvimos tu apuesta.');
-      else if (delta > 0) notify(p, `¡Acertaste en la final! Ganaste ${delta} puntos de analista.`);
-      else notify(p, `La final no salió como pensabas: perdiste ${-delta} puntos de analista.`);
+      if (delta > 0) notify(p, `¡Acertaste en la ${label.toLowerCase()}! Ganaste ${delta} puntos de analista.`, null, m.id);
+      else if (delta < 0) notify(p, `La ${label.toLowerCase()} no salió como pensabas: perdiste ${-delta} puntos de analista.`, null, m.id);
     }
-    if (f.winnerSide) pushFeed(cls, `¡${f.names[f.winnerSide === 'a' ? 0 : 1]} es campeón de la clase!`);
-    else pushFeed(cls, 'La final terminó empatada.');
+    const loser = m.winner === m.a ? m.b : m.a;
+    pushFeed(cls, `${label}: ${nameOf(m.winner)} le ganó a ${nameOf(loser)}`);
     dirty(cls);
+  }
+  function finishCup(cls) {
+    const t = cls.torneo;
+    const last = t.matches[t.matches.length - 1];
+    t.champion = last.winner;
+    pushFeed(cls, `¡${t.entrants[last.winner].name} es campeón de la clase!`);
+    setPhase(cls, 'premios');
+  }
+
+  async function startTorneo(cls) {
+    if (cls.torneo) fail(409, 'La Copa ya se jugó en esta clase.');
+    if (cls.rt.building) fail(409, 'Ya se está armando la Copa.');
+    const field = Object.values(cls.players).filter((p) => p.examples.length > 0);
+    if (field.length < 2) fail(400, 'Hacen falta al menos 2 robots que hayan aprendido algo.');
+    cls.rt.building = true;
+    const prevPhase = cls.phase, prevAviso = cls.avisoEndsAt;
+    cls.phase = 'torneo'; // freezes the brains right now
+    try {
+      field.sort((a, b) => b.rating - a.rating || a.createdAt - b.createdAt || (a.id < b.id ? -1 : 1));
+      const entrants = {};
+      const seeds = field.map((p, i) => {
+        const ref = snapshot(cls, p);
+        entrants[p.id] = { name: p.robot.name, look: p.robot, seed: i + 1 };
+        return { id: p.id, seed: i + 1, ref };
+      });
+      const size = bracketSize(field.length);
+      const rounds = Math.log2(size);
+      let cur = seedOrder(size).map((s) => (s <= seeds.length ? seeds[s - 1] : null));
+      const matches = [];
+      const moments = [];
+      let count = 0;
+      for (let r = 0; r < rounds; r++) {
+        const next = [];
+        for (let i = 0; i < cur.length / 2; i++) {
+          const A = cur[2 * i], B = cur[2 * i + 1];
+          const m = { id: `r${r}m${i}`, round: r, idx: i, a: A ? A.id : null, b: B ? B.id : null, bye: !B, live: false };
+          let winner = A;
+          if (B) {
+            m.refs = [A.ref, B.ref];
+            const rec = recordFromRefs(cls, m.refs);
+            let w = rec.winner;
+            m.cause = decisiveCause(rec);
+            if (w < 0) {
+              w = A.seed < B.seed ? 0 : 1;
+              m.cause = 'desempate';
+            }
+            winner = w === 0 ? A : B;
+            m.wins = rec.wins;
+            m.durMs = Math.round(Core.recordingDuration(rec) * 1000);
+            funnyMoments(rec, [A.id, B.id], [entrants[A.id].look, entrants[B.id].look]).forEach((x) => moments.push(x));
+            if (++count % 2 === 0) await new Promise((res) => setImmediate(res));
+          } else {
+            m.wins = [0, 0];
+            m.cause = 'bye';
+          }
+          m.winner = winner.id;
+          matches.push(m);
+          next.push(winner);
+        }
+        cur = next;
+      }
+      const t0 = now();
+      const real = matches.filter((m) => !m.bye);
+      const live = real.slice(-3);
+      live.forEach((m) => (m.live = true));
+      const pre = [...new Set(real.filter((m) => !m.live).map((m) => m.round))].sort((x, y) => x - y);
+      const revealAt = {};
+      pre.forEach((r, k) => (revealAt[r] = t0 + (k + 1) * cfg.torneoRevealMs));
+      let cursor = t0 + pre.length * cfg.torneoRevealMs + cfg.torneoLeadMs;
+      for (const m of live) {
+        m.betOpensAt = cursor;
+        m.startsAt = cursor + cfg.torneoBetMs;
+        m.endsAt = m.startsAt + m.durMs;
+        m.bets = {};
+        m.settled = false;
+        m.results = {};
+        cursor = m.endsAt + cfg.torneoGapMs;
+      }
+      cls.torneo = { id: 't' + hex(3), startedAt: t0, size, rounds, entrants, matches, revealAt, champion: null };
+      cls.moments = [...(cls.moments || []), ...moments].slice(-MAX_MOMENTS);
+      cls.avisoEndsAt = null;
+      cls.awards = null;
+      cls.rt.torneoEmitted = null;
+      gcSnaps(cls);
+      scheduleTorneo(cls);
+      pushFeed(cls, '¡Empieza la Copa!');
+      emitPhase(cls);
+      tickTorneo(cls);
+      dirty(cls);
+    } catch (err) {
+      cls.phase = prevPhase;
+      cls.avisoEndsAt = prevAviso;
+      throw err;
+    } finally {
+      cls.rt.building = false;
+    }
   }
 
   /* ---------- public class view ---------- */
   function publicState(cls) {
     const counts = voteCounts(cls);
+    const players = Object.values(cls.players).map((p) => publicPlayer(cls, p, counts));
     return {
       code: cls.code,
       createdAt: cls.createdAt,
-      players: Object.values(cls.players).map((p) => publicPlayer(cls, p, counts)),
+      serverNow: now(),
+      phase: cls.phase,
+      avisoEndsAt: cls.avisoEndsAt,
+      classExamples: players.reduce((s, p) => s + p.nEx, 0),
+      players,
       duels: cls.duels.slice(-40).reverse().map(summarizeDuel),
-      final: publicFinal(cls.final, now()),
       feed: cls.feed.slice(-30).reverse(),
+      torneo: cls.torneo ? { id: cls.torneo.id, state: torneoView(cls.torneo, now()).state } : null,
+      awards: cls.phase === 'premios' ? cls.awards || (cls.awards = computeAwards(cls)) : null,
     };
   }
 
@@ -215,17 +391,30 @@ export function createServer(opts = {}) {
     res.end('ok');
     return false;
   });
-  route('GET', '/api/hora', () => ({ now: Date.now() }));
+  route('GET', '/api/hora', () => ({ now: now() }));
+  route('GET', '/api/clase', () => ({ code: active().code }));
 
-  route('POST', '/api/clases', () => {
-    const t = now();
-    while (classCreations.length && t - classCreations[0] > 60000) classCreations.shift();
-    if (classCreations.length >= 30) fail(429, 'Se están creando muchas clases juntas. Probá de nuevo en un minuto.');
-    classCreations.push(t);
-    const code = pickCode(store.codes);
-    const cls = { code, teacherKey: hex(16), createdAt: t, touchedAt: t, players: {}, duels: [], snaps: {}, final: null, feed: [] };
-    store.add(cls);
-    return { status: 201, body: { code, teacherKey: cls.teacherKey } };
+  // Classes are created by the server itself; nobody can open one through the API.
+  route('POST', '/api/clases', () => fail(403, 'La clase se crea sola: entrá a la página y listo.'));
+
+  route('POST', '/api/clase/nueva', async ({ req }) => {
+    authTeacher(req);
+    const old = active();
+    const fresh = createClass();
+    activeCode = fresh.code;
+    emit(old, 'reset', { code: fresh.code });
+    old.rt.timers.forEach(clearTimeout);
+    old.rt.timers = [];
+    for (const c of old.rt.clients) {
+      try {
+        c.res.end();
+      } catch {
+        /* already closed */
+      }
+    }
+    old.rt.clients.clear();
+    await store.archive(old);
+    return { status: 201, body: { code: fresh.code } };
   });
 
   route('GET', '/api/clases/:code', ({ params }) => publicState(getClass(params.code)));
@@ -239,7 +428,10 @@ export function createServer(opts = {}) {
     let id;
     do id = 'p' + hex(3);
     while (cls.players[id]);
-    const p = { id, key: hex(16), robot, examples: [], rating: 1000, wins: 0, losses: 0, draws: 0, points: START_POINTS, voteTo: null, createdAt: t, updatedAt: t, notifications: [] };
+    const p = {
+      id, key: hex(16), robot, examples: [], rating: 1000, minRating: 1000, wins: 0, losses: 0, draws: 0, points: START_POINTS,
+      voteTo: null, createdAt: t, updatedAt: t, notifications: [], cheers: 0, chMade: 0, chWon: 0, style: null,
+    };
     cls.players[id] = p;
     pushFeed(cls, `${robot.name} entró a la clase`);
     emitPlayer(cls, 'joined', p);
@@ -250,12 +442,14 @@ export function createServer(opts = {}) {
   route('PUT', '/api/clases/:code/jugadores/:id', ({ params, req, body }) => {
     const cls = getClass(params.code);
     const p = authPlayer(cls, params.id, req);
+    if (cls.phase === 'torneo') fail(409, 'La Copa ya empezó: tu robot quedó como estaba.');
     const robot = checkRobot(body.robot);
     const ex = Core.validateExamples(body.examples);
     if (!ex.ok) fail(400, ex.error);
     robot.name = uniqueName(robot.name, takenNames(cls, p.id));
     p.robot = robot;
     p.examples = Core.cleanExamples(body.examples);
+    p.style = playerStyle(p.robot, p.examples);
     p.updatedAt = now();
     emitPlayer(cls, 'updated', p);
     dirty(cls);
@@ -272,21 +466,25 @@ export function createServer(opts = {}) {
   route('GET', '/api/clases/:code/jugadores/:id/privado', ({ params, req }) => {
     const cls = getClass(params.code);
     const p = authPlayer(cls, params.id, req);
-    const bet = cls.final && cls.final.bets[p.id];
-    const myBet = bet ? { finalId: cls.final.id, pick: bet.pick, amount: bet.amount, delta: cls.final.settled ? (cls.final.results[p.id] ?? 0) : null } : null;
-    return { points: p.points, myBet, notifications: p.notifications.slice(-MAX_NOTIFICATIONS).reverse() };
+    const myBets = {};
+    if (cls.torneo) {
+      for (const m of cls.torneo.matches) {
+        const b = m.live && m.bets[p.id];
+        if (b) myBets[m.id] = { pick: b.pick, amount: b.amount, delta: m.settled ? (m.results[p.id] ?? 0) : null };
+      }
+    }
+    return { points: p.points, myBets, myVote: p.voteTo, notifications: p.notifications.slice(-MAX_NOTIFICATIONS).reverse() };
   });
 
   route('DELETE', '/api/clases/:code/jugadores/:id', ({ params, req }) => {
     const cls = getClass(params.code);
-    authTeacher(cls, req);
+    authTeacher(req);
     const p = cls.players[params.id];
     if (!p) fail(404, 'No encontramos a ese robot en la clase.');
     delete cls.players[p.id];
     for (const q of Object.values(cls.players)) if (q.voteTo === p.id) q.voteTo = null;
-    if (cls.final && cls.final.bets[p.id] && !cls.final.settled) delete cls.final.bets[p.id];
+    if (cls.torneo) for (const m of cls.torneo.matches) if (m.live && !m.settled) delete m.bets[p.id];
     emit(cls, 'jugador', { kind: 'removed', player: publicPlayer(cls, p) });
-    if (cls.final) emit(cls, 'final', publicFinal(cls.final, now()));
     emit(cls, 'voto', { counts: voteCounts(cls) });
     dirty(cls);
     return { ok: true };
@@ -294,7 +492,7 @@ export function createServer(opts = {}) {
 
   route('PATCH', '/api/clases/:code/jugadores/:id', ({ params, req, body }) => {
     const cls = getClass(params.code);
-    authTeacher(cls, req);
+    authTeacher(req);
     const p = cls.players[params.id];
     if (!p) fail(404, 'No encontramos a ese robot en la clase.');
     const v = Core.validateName(body.name);
@@ -308,8 +506,45 @@ export function createServer(opts = {}) {
 
   route('GET', '/api/clases/:code/docente', ({ params, req }) => {
     const cls = getClass(params.code);
-    authTeacher(cls, req);
+    authTeacher(req);
     return { ok: true };
+  });
+
+  route('POST', '/api/clases/:code/fase', async ({ params, req, body }) => {
+    const cls = getClass(params.code);
+    authTeacher(req);
+    if (!PHASES.includes(body.phase)) fail(400, 'Esa fase no existe.');
+    if (body.phase === 'torneo') {
+      if (cls.phase !== 'torneo') await startTorneo(cls);
+    } else if (cls.phase === 'torneo' && cls.torneo && !cls.torneo.matches[cls.torneo.matches.length - 1].settled) {
+      fail(409, 'La Copa está en juego. Esperá a que termine.');
+    } else setPhase(cls, body.phase);
+    return { phase: cls.phase, avisoEndsAt: cls.avisoEndsAt };
+  });
+
+  route('POST', '/api/clases/:code/torneo', async ({ params, req }) => {
+    const cls = getClass(params.code);
+    authTeacher(req);
+    await startTorneo(cls);
+    return { status: 201, body: { torneo: torneoView(cls.torneo, now()) } };
+  });
+
+  route('GET', '/api/clases/:code/torneo', ({ params }) => {
+    const cls = getClass(params.code);
+    if (!cls.torneo) fail(404, 'Todavía no hay una Copa.');
+    return torneoView(cls.torneo, now());
+  });
+
+  route('GET', '/api/clases/:code/torneo/partido/:id', ({ params }) => {
+    const cls = getClass(params.code);
+    if (!cls.torneo) fail(404, 'Todavía no hay una Copa.');
+    const n = now();
+    const view = torneoView(cls.torneo, n);
+    const mv = view.matches.find((x) => x.id === params.id);
+    const m = cls.torneo.matches.find((x) => x.id === params.id);
+    if (!m || !mv) fail(404, 'Ese partido no existe.');
+    const canSee = !m.bye && mv.state !== 'oculto' && mv.state !== 'proximo' && mv.state !== 'apuestas' && (!m.live || n >= m.startsAt);
+    return { match: mv, recording: canSee ? matchRecording(cls, m) : null, serverNow: n };
   });
 
   route('POST', '/api/clases/:code/desafios', ({ params, req, body }) => {
@@ -317,6 +552,8 @@ export function createServer(opts = {}) {
     const from = authPlayer(cls, body.from, req);
     const to = typeof body.to === 'string' ? cls.players[body.to] : undefined;
     if (!to) fail(404, 'Ese robot ya no está en la clase.');
+    if (cls.phase === 'torneo') fail(409, 'Durante la Copa no se puede desafiar. ¡Mirá los partidos!');
+    if (cls.phase === 'llegada' || cls.phase === 'entrenar') fail(409, 'Todavía no se abrieron los desafíos. ¡Seguí entrenando!');
     if (to.id === from.id) fail(400, 'No podés desafiar a tu propio robot.');
     if (!from.examples.length) fail(400, 'Primero entrená a tu robot: necesita al menos un ejemplo.');
     if (!to.examples.length) fail(400, 'Ese robot todavía no aprendió nada. Probá con otro.');
@@ -339,12 +576,17 @@ export function createServer(opts = {}) {
     }
     const score = rec.winner === 0 ? 1 : rec.winner === 1 ? 0 : 0.5;
     [from.rating, to.rating] = elo(from.rating, to.rating, score);
-    if (rec.winner === 0) (from.wins++, to.losses++);
+    from.minRating = Math.min(from.minRating ?? 1000, from.rating);
+    to.minRating = Math.min(to.minRating ?? 1000, to.rating);
+    from.chMade = (from.chMade || 0) + 1;
+    if (rec.winner === 0) (from.wins++, to.losses++, from.chWon = (from.chWon || 0) + 1);
     else if (rec.winner === 1) (to.wins++, from.losses++);
     else (from.draws++, to.draws++);
     const verdict = rec.winner === 1 ? '¡ganaste!' : rec.winner === 0 ? 'perdiste' : 'empataron';
     notify(to, `${from.robot.name} desafió a tu robot: ${verdict}`, duel.id);
     pushFeed(cls, duelFeedText(rec));
+    funnyMoments(rec, [from.id, to.id], [from.robot, to.robot]).forEach((x) => cls.moments.push(x));
+    if (cls.moments.length > MAX_MOMENTS) cls.moments.splice(0, cls.moments.length - MAX_MOMENTS);
     const summary = summarizeDuel(duel);
     emit(cls, 'duelo', summary);
     emitPlayer(cls, 'updated', from);
@@ -362,57 +604,23 @@ export function createServer(opts = {}) {
     return { summary: summarizeDuel(d), recording: duelRecording(cls, d) };
   });
 
-  route('POST', '/api/clases/:code/final', ({ params, req, body }) => {
-    const cls = getClass(params.code);
-    authTeacher(cls, req);
-    const a = typeof body.a === 'string' ? cls.players[body.a] : undefined;
-    const b = typeof body.b === 'string' ? cls.players[body.b] : undefined;
-    if (!a || !b) fail(404, 'Elegí dos robots que estén en la clase.');
-    if (a.id === b.id) fail(400, 'La final necesita dos robots distintos.');
-    if (!a.examples.length || !b.examples.length) fail(400, 'Los dos robots necesitan haber aprendido algo.');
-    const old = cls.final;
-    if (old && finalState(old, now()) === 'jugando') fail(409, 'Ya hay una final en juego. Esperá a que termine.');
-    const refs = [snapshot(cls, a), snapshot(cls, b)];
-    const rec = recordFromRefs(cls, refs);
-    const startsAt = now() + cfg.finalBetMs;
-    const endsAt = startsAt + Math.round(Core.recordingDuration(rec) * 1000);
-    const winnerSide = rec.winner === 0 ? 'a' : rec.winner === 1 ? 'b' : null;
-    cls.final = {
-      id: 'f' + hex(4), a: a.id, b: b.id, names: rec.names.slice(), refs, startsAt, endsAt, bets: {}, settled: false,
-      winnerSide, winner: winnerSide === 'a' ? a.id : winnerSide === 'b' ? b.id : null, results: {}, createdAt: now(),
-    };
-    cls.rt.finalRec = { id: cls.final.id, rec };
-    cls.rt.finalEmitted = null;
-    gcSnaps(cls);
-    scheduleFinal(cls);
-    pushFeed(cls, `¡Empieza la final! ${rec.names[0]} contra ${rec.names[1]}`);
-    tickFinal(cls);
-    dirty(cls);
-    return { status: 201, body: { final: publicFinal(cls.final, now()) } };
-  });
-
-  route('GET', '/api/clases/:code/final/grabacion', ({ params }) => {
-    const cls = getClass(params.code);
-    if (!cls.final) fail(404, 'Todavía no hay una final.');
-    const final = publicFinal(cls.final, now());
-    // Nobody may peek at the result while bets are open.
-    const recording = final.state === 'apuestas' ? null : finalRecording(cls);
-    return { final, recording, serverNow: now() };
-  });
-
   route('POST', '/api/clases/:code/apuestas', ({ params, req, body }) => {
     const cls = getClass(params.code);
     const p = authPlayer(cls, body.player, req);
-    const f = cls.final;
-    if (!f) fail(409, 'Todavía no hay una final para apostar.');
-    if (finalState(f, now()) !== 'apuestas') fail(409, 'Las apuestas ya cerraron.');
+    const n = now();
+    const t = cls.torneo;
+    if (!t) fail(409, 'Todavía no hay partidos para apostar.');
+    const m = t.matches.find((x) => x.id === body.match);
+    if (!m || !m.live) fail(404, 'En ese partido no se apuesta.');
+    if (n < m.betOpensAt) fail(409, 'Las apuestas todavía no abrieron.');
+    if (n >= m.startsAt) fail(409, 'Las apuestas ya cerraron.');
     if (body.pick !== 'a' && body.pick !== 'b') fail(400, 'Elegí a cuál robot le apostás.');
     if (!BET_AMOUNTS.includes(body.amount)) fail(400, 'Podés apostar 10, 25 o 50 puntos.');
     if (body.amount > p.points) fail(400, 'No te alcanzan los puntos para esa apuesta.');
-    f.bets[p.id] = { pick: body.pick, amount: body.amount };
-    emit(cls, 'final', publicFinal(f, now()));
+    m.bets[p.id] = { pick: body.pick, amount: body.amount };
+    emit(cls, 'apuestas', { match: m.id, bets: betTotals(m) });
     dirty(cls);
-    return { ok: true, points: p.points, myBet: { finalId: f.id, ...f.bets[p.id] } };
+    return { ok: true, points: p.points, myBet: { match: m.id, ...m.bets[p.id] } };
   });
 
   route('POST', '/api/clases/:code/porras', ({ params, req, body }) => {
@@ -423,7 +631,9 @@ export function createServer(opts = {}) {
     const last = cls.rt.lastPorra.get(p.id);
     if (last !== undefined && t - last < cfg.porraCooldownMs) fail(429, '¡Más despacio, campeón!');
     cls.rt.lastPorra.set(p.id, t);
+    p.cheers = (p.cheers || 0) + 1;
     emit(cls, 'porra', { kind: body.kind, robot: p.robot.name, player: p.id });
+    dirty(cls);
     return { ok: true };
   });
 
@@ -472,7 +682,9 @@ export function createServer(opts = {}) {
   function checkRobot(robot) {
     const v = Core.validateRobot(robot);
     if (!v.ok) fail(400, v.error);
-    return Core.cleanRobot(robot);
+    const clean = Core.cleanRobot(robot);
+    if (isRudeName(clean.name)) fail(400, 'Elegí otro nombre.');
+    return clean;
   }
 
   /* ---------- http plumbing ---------- */
@@ -581,6 +793,7 @@ export function createServer(opts = {}) {
     server,
     store,
     config: cfg,
+    activeCode: () => activeCode,
     listen(port, host = '0.0.0.0') {
       return new Promise((resolve, reject) => {
         server.once('error', reject);

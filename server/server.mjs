@@ -1,4 +1,5 @@
-// Entry point: PORT (default 3000), DATA_DIR (default ./data), FINAL_BET_MS (default 25000).
+// Entry point: PORT (3000), DATA_DIR (./data), TEACHER_KEY (else generated in DATA_DIR/teacher-key.txt),
+// AVISO_MS (5 min), TORNEO_BET_MS (20 s), TORNEO_REVEAL_MS (6 s), TORNEO_GAP_MS (6 s).
 import { createServer } from './app.mjs';
 
 const app = createServer();

@@ -1,5 +1,5 @@
 // Pure game rules for the class server: Elo, bets, feed texts, public views.
-import { NAME_MAX } from './core-bridge.mjs';
+import Core, { NAME_MAX } from './core-bridge.mjs';
 
 export const START_POINTS = 100;
 export const BET_AMOUNTS = [10, 25, 50];
@@ -95,32 +95,21 @@ export function publicPlayer(cls, p, counts = voteCounts(cls)) {
     votes: counts[p.id] || 0,
     updatedAt: p.updatedAt,
     online: (cls.rt.online.get(p.id) || 0) > 0,
+    style: p.style || null,
   };
 }
 
-export function finalState(f, now) {
-  return now < f.startsAt ? 'apuestas' : now < f.endsAt ? 'jugando' : 'terminada';
-}
-
-export function betTotals(f) {
+export function betTotals(m) {
   const t = { a: 0, b: 0, count: 0 };
-  for (const b of Object.values(f.bets)) {
+  for (const b of Object.values(m.bets)) {
     t[b.pick] += b.amount;
     t.count++;
   }
   return t;
 }
 
-export function publicFinal(f, now) {
-  if (!f) return null;
-  const state = finalState(f, now);
-  const o = { id: f.id, a: f.a, b: f.b, names: f.names, state, startsAt: f.startsAt, endsAt: f.endsAt, bets: betTotals(f) };
-  if (state === 'terminada') o.winner = f.winner;
-  return o;
-}
-
 /**
- * Settles the bets of a finished final. Winners get a share of the pot (capped at 3x their bet),
+ * Settles the bets of a finished live match. Winners get a share of the pot (capped at 3x their bet),
  * losers lose the amount, a draw refunds everybody. Returns {playerId: pointsDelta}.
  */
 export function settleBets(f, players) {
@@ -142,4 +131,138 @@ export function settleBets(f, players) {
     result[id] = delta;
   }
   return result;
+}
+
+/* ---------- names ---------- */
+const RUDE_EXACT = new Set(['puto', 'puta', 'putos', 'putas', 'pija', 'pijas', 'pito', 'culo', 'culos', 'pedo', 'chota', 'choto', 'verga', 'pene', 'vagina', 'teta', 'tetas', 'sexo', 'nazi', 'hitler', 'cagon', 'cagar', 'gil', 'paja', 'orto', 'zorra', 'zorro', 'mrd', 'hdp', 'ptm', 'ctm', 'lpm', 'pete', 'coger', 'cogi', 'cojo']);
+const RUDE_PREFIX = ['boludo', 'boluda', 'pelotud', 'mierd', 'carajo', 'concha', 'forro', 'idiot', 'imbecil', 'estupid', 'cagad', 'sorete', 'trolo', 'trola', 'maricon', 'marica', 'garch', 'cogid', 'mogolic', 'retrasad', 'subnormal', 'tarad', 'pajer', 'putit', 'putea', 'puton', 'putaz', 'hijoput', 'hijodeput'];
+const RUDE_SQUISHED = ['pelotud', 'mierda', 'hijodeput', 'hijoput', 'carajo', 'conchudo', 'boludo'];
+const LEET = { 0: 'o', 1: 'i', 3: 'e', 4: 'a', 5: 's', 7: 't', '@': 'a', $: 's', '!': 'i' };
+
+/** True when a robot name looks like a Spanish insult or obscenity. Works on words so "computadora" stays fine. */
+export function isRudeName(name) {
+  const plain = String(name).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[013457@$!]/g, (c) => LEET[c]);
+  const tokens = plain.split(/[^a-z]+/).filter(Boolean);
+  const squished = tokens.join('').replace(/(.)\1+/g, '$1');
+  if (tokens.some((t) => RUDE_EXACT.has(t) || RUDE_EXACT.has(t.replace(/(.)\1+/g, '$1')) || RUDE_PREFIX.some((p) => t.startsWith(p)))) return true;
+  return RUDE_SQUISHED.some((w) => squished.includes(w));
+}
+
+/** Top style id of a brain ('embestidor', ...) or null for an empty brain. */
+export function playerStyle(robot, examples) {
+  if (!examples.length) return null;
+  const per = Core.personality(Core.trainModel(examples, robot.sensores), robot.herramienta);
+  if (!per) return null;
+  let best = null;
+  for (const k in per) if (!best || per[k] > per[best]) best = k;
+  return best;
+}
+
+/* ---------- tournament ---------- */
+/** Standard seed placement: 1 meets the weakest, the top seeds get the byes. */
+export function seedOrder(size) {
+  let order = [1];
+  while (order.length < size) {
+    const n = order.length * 2;
+    order = order.flatMap((s) => [s, n + 1 - s]);
+  }
+  return order;
+}
+export function bracketSize(n) {
+  let size = 2;
+  while (size < n) size *= 2;
+  return size;
+}
+
+export const ROUND_NAMES = { 2: 'Final', 4: 'Semifinal', 8: 'Cuartos', 16: 'Octavos', 32: 'Dieciseisavos' };
+
+/** Funny moments of a recording: an olé (credited to the dodger) or a robot that fell by itself. */
+export function funnyMoments(rec, ids, looks = [null, null]) {
+  const out = [];
+  for (const r of rec.rounds) {
+    for (const ev of r.events) {
+      if (ev.type !== 'fall') continue;
+      const who = ev.who, other = 1 - who;
+      if (ev.cause === 'ole') out.push({ kind: 'ole', player: ids[other], name: rec.names[other], look: looks[other], text: `${rec.names[other]} esquivó con un olé y ${rec.names[who]} pasó de largo` });
+      else if (ev.cause === 'solo') out.push({ kind: 'solo', player: ids[who], name: rec.names[who], look: looks[who], text: `${rec.names[who]} se cayó solito` });
+    }
+  }
+  return out.slice(0, 2);
+}
+
+/** What a client may see of the cup at time `now`: nothing of a live match before its end, nothing of a round before its reveal. */
+export function torneoView(t, now) {
+  if (!t) return null;
+  const byId = new Map(t.matches.map((m) => [m.id, m]));
+  const feeder = (m, k) => byId.get(`r${m.round - 1}m${m.idx * 2 + k}`);
+  const resultVisible = (m) => (m.bye ? true : m.live ? now >= m.endsAt : now >= (t.revealAt[m.round] ?? Infinity));
+  const partsVisible = (m) => m.round === 0 || (resultVisible(feeder(m, 0)) && resultVisible(feeder(m, 1)));
+  const matches = t.matches.map((m) => {
+    const pv = partsVisible(m), rv = pv && resultVisible(m);
+    let state;
+    if (m.bye) state = 'bye';
+    else if (!pv) state = 'oculto';
+    else if (m.live) state = now < m.betOpensAt ? 'proximo' : now < m.startsAt ? 'apuestas' : now < m.endsAt ? 'jugando' : 'terminado';
+    else state = rv ? 'terminado' : 'proximo';
+    const o = { id: m.id, round: m.round, idx: m.idx, live: m.live, bye: m.bye, state, a: pv ? m.a : null, b: pv ? m.b : null };
+    if (m.live) {
+      o.betOpensAt = m.betOpensAt;
+      o.startsAt = m.startsAt;
+      o.endsAt = m.endsAt;
+      if (state === 'apuestas' || state === 'jugando' || state === 'terminado') o.bets = betTotals(m);
+    }
+    if (rv) (o.winner = m.winner, o.wins = m.wins, o.cause = m.cause);
+    return o;
+  });
+  const final = matches[matches.length - 1];
+  const done = final.state === 'terminado';
+  return {
+    id: t.id, startedAt: t.startedAt, serverNow: now, size: t.size, rounds: t.rounds, players: t.entrants, matches,
+    champion: done ? final.winner : null, state: done ? 'terminado' : 'en curso',
+  };
+}
+
+/** The six awards, from what really happened in the class. */
+export function computeAwards(cls) {
+  const players = Object.values(cls.players);
+  const t = cls.torneo;
+  const card = (p, text) => (p ? { player: p.id, name: p.robot.name, robot: p.robot, text } : null);
+  const out = { campeon: null, mejorDiseno: null, masMejoro: null, estratega: null, graciosa: null, alentador: null };
+  if (t && t.champion) {
+    const e = t.entrants[t.champion];
+    const p = cls.players[t.champion];
+    out.campeon = { player: t.champion, name: p ? p.robot.name : e.name, robot: p ? p.robot : e.look, text: 'Ganó la Copa' };
+  }
+  const counts = voteCounts(cls);
+  const byName = (a, b) => a.robot.name.localeCompare(b.robot.name, 'es');
+  const best = (list, score) => list.slice().sort((a, b) => score(b) - score(a) || byName(a, b))[0];
+  const voted = players.filter((p) => counts[p.id] > 0);
+  if (voted.length) {
+    const p = best(voted, (x) => counts[x.id]);
+    out.mejorDiseno = card(p, counts[p.id] === 1 ? 'Un voto de sus compañeros' : `${counts[p.id]} votos de sus compañeros`);
+  }
+  const rise = (p) => p.rating - (p.minRating ?? 1000);
+  const risers = players.filter((p) => rise(p) >= 1);
+  if (risers.length) {
+    const p = best(risers, rise);
+    out.masMejoro = card(p, `Subió ${Math.round(rise(p))} puntos desde su peor momento`);
+  }
+  const strat = players.filter((p) => (p.chMade || 0) >= 3);
+  if (strat.length) {
+    const rate = (p) => (p.chWon || 0) / p.chMade;
+    const p = strat.slice().sort((a, b) => rate(b) - rate(a) || a.examples.length - b.examples.length || byName(a, b))[0];
+    out.estratega = card(p, `Ganó ${p.chWon || 0} de ${p.chMade} desafíos con ${p.examples.length} jugadas`);
+  }
+  const moments = cls.moments || [];
+  const fun = moments.find((m) => m.kind === 'ole') || moments[0];
+  if (fun) {
+    const p = cls.players[fun.player];
+    out.graciosa = { player: fun.player, name: p ? p.robot.name : fun.name, robot: p ? p.robot : fun.look, text: fun.text };
+  }
+  const cheering = players.filter((p) => (p.cheers || 0) > 0);
+  if (cheering.length) {
+    const p = best(cheering, (x) => x.cheers);
+    out.alentador = card(p, `Mandó ${p.cheers} porras a la clase`);
+  }
+  return out;
 }

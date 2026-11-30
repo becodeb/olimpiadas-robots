@@ -20,7 +20,12 @@ export async function start(opts = {}) {
     dataDir,
     quiet: true,
     now: () => Date.now() + clock.skew,
-    finalBetMs: 200,
+    teacherKey: 'clave-docente-de-prueba',
+    avisoMs: 5000,
+    torneoBetMs: 300,
+    torneoRevealMs: 200,
+    torneoGapMs: 100,
+    torneoLeadMs: 100,
     challengeCooldownMs: 8000,
     porraCooldownMs: 1500,
     writeDebounceMs: 20,
@@ -43,20 +48,25 @@ export async function start(opts = {}) {
     }
     return { status: res.status, json, text, headers: res.headers };
   }
-  return { app, base, api, clock, dataDir, close: () => app.close() };
+  const teacherKey = app.config.teacherKey;
+  const code = app.activeCode();
+  return { app, base, api, clock, dataDir, code, teacherKey, close: () => app.close() };
 }
 
-/** Creates a class and joins one player per rival; each gets that rival's examples as its brain. */
-export async function classWith(t, rivals = [TORNADO, TITA]) {
-  const created = (await t.api('POST', '/api/clases')).json;
+/** Joins one player per rival to the active class; each gets that rival's examples as its brain. */
+export async function classWith(t, rivals = [TORNADO, TITA], phase) {
   const players = [];
   for (const r of rivals) {
-    const j = (await t.api('POST', `/api/clases/${created.code}/jugadores`, { body: { robot: robotOf(r) } })).json;
-    const put = await t.api('PUT', `/api/clases/${created.code}/jugadores/${j.id}`, { key: j.key, body: { robot: j.robot, examples: r.examples } });
+    const j = (await t.api('POST', `/api/clases/${t.code}/jugadores`, { body: { robot: robotOf(r) } })).json;
+    const put = await t.api('PUT', `/api/clases/${t.code}/jugadores/${j.id}`, { key: j.key, body: { robot: j.robot, examples: r.examples } });
     if (put.status !== 200) throw new Error('PUT failed: ' + put.text);
     players.push({ ...j, rival: r });
   }
-  return { code: created.code, teacherKey: created.teacherKey, players };
+  if (phase) {
+    const r = await t.api('POST', `/api/clases/${t.code}/fase`, { teacherKey: t.teacherKey, body: { phase } });
+    if (r.status !== 200) throw new Error('fase failed: ' + r.text);
+  }
+  return { code: t.code, teacherKey: t.teacherKey, players };
 }
 
 export function openSse(url) {

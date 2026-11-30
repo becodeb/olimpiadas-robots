@@ -17,14 +17,16 @@ export function makeRuntime() {
     writing: Promise.resolve(),
     lastChallenge: new Map(),
     lastPorra: new Map(),
-    finalRec: null,
-    finalEmitted: null,
+    torneoRecs: new Map(), // match id -> recording (small LRU)
+    torneoEmitted: null,
+    building: false,
   };
 }
 
 export class Store {
   constructor({ dir, debounceMs = 1000, maxAgeMs = 45 * DAY, onLoad = () => {} }) {
     this.dir = path.resolve(dir, 'clases');
+    this.archiveDir = path.resolve(dir, 'archivo');
     this.debounceMs = debounceMs;
     this.maxAgeMs = maxAgeMs;
     this.onLoad = onLoad;
@@ -50,6 +52,42 @@ export class Store {
         console.error('store init:', name, err.message);
       }
     }
+  }
+
+  /** The most recently written class (the active one), or null when there is none. */
+  newestCode() {
+    let best = null, bestT = -1;
+    for (const code of this.codes) {
+      try {
+        const t = fs.statSync(this.file(code)).mtimeMs;
+        if (t > bestT) (best = code, bestT = t);
+      } catch {
+        /* file not written yet: a class created a moment ago */
+        if (this.loaded.has(code) && Infinity > bestT) (best = code, bestT = Infinity);
+      }
+    }
+    return best;
+  }
+
+  /** Writes the class one last time and moves its file to DATA_DIR/archivo/. */
+  async archive(cls) {
+    const rt = cls.rt;
+    if (rt.writeTimer) {
+      clearTimeout(rt.writeTimer);
+      rt.writeTimer = null;
+    }
+    rt.dirty = true;
+    await this.#write(cls);
+    fs.mkdirSync(this.archiveDir, { recursive: true });
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+    try {
+      fs.renameSync(this.file(cls.code), path.join(this.archiveDir, `${cls.code}-${stamp}.json`));
+    } catch (err) {
+      console.error('store archive:', cls.code, err.message);
+    }
+    cls.archived = true;
+    this.codes.delete(cls.code);
+    this.loaded.delete(cls.code);
   }
 
   file(code) {
@@ -90,6 +128,7 @@ export class Store {
   }
 
   markDirty(cls) {
+    if (cls.archived) return;
     const rt = cls.rt;
     rt.dirty = true;
     if (rt.writeTimer) return;
