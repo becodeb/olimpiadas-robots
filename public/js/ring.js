@@ -1,0 +1,711 @@
+/* ring.js — the Ring tab: league of figuritas, recording-based theater, result stamp and replay. */
+(function () {
+  'use strict';
+  const App = window.App, C = App.C, D = App.D, I = window.Icons, Snd = App.Snd;
+  const { $, $$, esc, pct } = App;
+  const R = { mode: 'liga', theater: null, rep: null, raf: 0 };
+
+  /* ---------- commentator ---------- */
+  const COMMENTS = {
+    start: ['¡Arranca el combate! {A} contra {B}.', '¡Suena el silbato! Que gane el cerebro más pillo.', '¡A pelear! Acá nadie maneja: deciden solos.'],
+    impact: ['¡Choque de frente! Saltan chispas.', '¡Pum! Qué golpe se dieron.', '¡Encontronazo en el medio del ring!'],
+    side: ['¡{X} lo agarró de costado! Eso duele.', '¡Ataque por el costado de {X}!'],
+    grind: ['¡Forcejeo! Los motores al máximo.', 'Están trabados… ¿quién tiene más fuerza?'],
+    lift: ['¡{X} lo levantó con la pala! Sin agarre no hay chances.', '¡Palazo de {X}! Lo dejó con las ruedas en el aire.'],
+    grab: ['¡{X} lo agarró con la pinza! No lo suelta.', '¡Pinzazo! {X} lo tiene atrapado.'],
+    burst: ['¡Embestida de {X}!', '¡{X} sale disparado como un cohete!'],
+    edge: ['¡{X} está al borde! Se tambalea…', '¡Cuidado, {X}! Mirá dónde pisás.'],
+    fall_empujado: ['¡Afuera! {Y} sacó a {X} del ring.', '¡Y se fue! {X} vuela fuera del ring.'],
+    fall_ole: ['¡OLÉ! {Y} esquivó y {X} pasó de largo.', '¡Olé, olé! {X} se tiró de cabeza y {Y} ni lo tocó.'],
+    fall_solo_nosensor: ['¡{X} se cayó solo! Sin sensor de borde no ve el precipicio.'],
+    fall_solo: ['¡{X} se cayó solito! Nadie le enseñó qué hacer en el borde.', '¡Ups! {X} se fue del ring sin que lo toquen.'],
+    timeout: ['¡Tiempo! Gana el que quedó más cerca del centro.'],
+    doubt: ['{X} duda… se nota que nadie le enseñó esto.', 'A {X} le tiembla el cerebro: no sabe qué hacer acá.'],
+  };
+  const pickLine = (key, seed) => COMMENTS[key][Math.abs(seed) % COMMENTS[key].length];
+
+  /* ---------- recording sampling ---------- */
+  const lerp = (a, b, t) => a + (b - a) * t;
+  const lerpAng = (a, b, t) => a + C.angDiff(b, a) * t;
+  function sample(r, t) {
+    const fr = r.frames;
+    let lo = 0, hi = fr.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (fr[mid][0] <= t) lo = mid; else hi = mid - 1;
+    }
+    const f0 = fr[lo], f1 = fr[Math.min(fr.length - 1, lo + 1)];
+    const a = f1[0] > f0[0] ? Math.max(0, Math.min(1, (t - f0[0]) / (f1[0] - f0[0]))) : 0;
+    return {
+      a: { x: lerp(f0[1], f1[1], a), y: lerp(f0[2], f1[2], a), h: lerpAng(f0[3], f1[3], a), fl: f0[7], fall: lerp(f0[9], f1[9], a) },
+      b: { x: lerp(f0[4], f1[4], a), y: lerp(f0[5], f1[5], a), h: lerpAng(f0[6], f1[6], a), fl: f0[8], fall: lerp(f0[10], f1[10], a) },
+    };
+  }
+  function lastDecision(r, who, t) {
+    let d = null;
+    for (const x of r.decisions) { if (x.who === who && x.t <= t) d = x; else if (x.t > t) break; }
+    return d;
+  }
+  function botsAt(rec, r, t, meIdx) {
+    const s = sample(r, t);
+    return [0, 1].map((i) => {
+      const b = i ? s.b : s.a, o = i ? s.a : s.b, d = lastDecision(r, i, t);
+      const action = d ? d.action : null, conf = d ? d.conf : 0;
+      return {
+        look: rec.looks[i], x: b.x, y: b.y, h: b.h, fallT: b.fall, lift: b.fl & 1, grab: o.fl & 2,
+        action, conf, tool: rec.looks[i].herramienta, name: rec.names[i], me: i === meIdx,
+        mood: b.fall > 0 ? 'ko' : action && conf < 0.4 ? 'doubt' : action === 'empujar' || action === 'herramienta' ? 'angry' : 'neutral',
+      };
+    });
+  }
+
+  /* ---------- arena drawing ---------- */
+  function drawArena(cv, bots, fx) {
+    const fc = D.fit(cv);
+    if (!fc) return;
+    const { ctx, w, h } = fc;
+    fx = fx || {};
+    ctx.clearRect(0, 0, w, h);
+    const Rr = Math.min(w, h) * 0.44, k = Rr / C.RING_R;
+    const cx = w / 2, cy = h / 2;
+    ctx.save();
+    if (fx.shake > 0.3) ctx.translate((Math.random() - 0.5) * fx.shake, (Math.random() - 0.5) * fx.shake);
+    let danger = 0;
+    bots.forEach((b) => {
+      const r = Math.hypot(b.x, b.y);
+      if (r > C.RING_R - 8 && !b.fallT) danger = Math.max(danger, Math.min(0.7, ((r - (C.RING_R - 8)) / 8) * 0.7));
+    });
+    D.drawRing(ctx, cx, cy, Rr, { danger });
+    bots.forEach((b) => {
+      const fall = Math.min(1, (b.fallT || 0) / 0.9);
+      D.drawRobot(ctx, b.look, cx + b.x * k, cy + b.y * k, b.h + fall * 2.4, k * 0.9, {
+        scale: 1 - fall * 0.65, alpha: 1 - fall * 0.85, lift: b.lift, grab: b.grab, mood: b.mood, noShadow: fall > 0.15,
+      });
+    });
+    (fx.sparks || []).forEach((s) => {
+      ctx.strokeStyle = s.life > 0.3 ? '#FFFFFF' : '#FFC53D';
+      ctx.lineWidth = 3.5;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(cx + s.x * k, cy + s.y * k);
+      ctx.lineTo(cx + (s.x - s.vx * 0.04) * k, cy + (s.y - s.vy * 0.04) * k);
+      ctx.stroke();
+    });
+    const fs = Math.max(16, Math.min(fx.big ? 34 : 26, Rr * 0.1));
+    const placed = [];
+    bots.forEach((b) => {
+      if (b.fallT) return;
+      const x = cx + b.x * k;
+      if (b.action) {
+        const A = C.ACT[b.action], q = b.conf < 0.4;
+        const txt = `${q ? '¿' : ''}${C.actionLabel(b.action, b.tool)}${q ? '?' : '!'} ${pct(b.conf)} %`;
+        ctx.font = `${fs}px ${D.FONT_D}`;
+        const tw = ctx.measureText(txt).width + fs * 0.9, th = fs * 1.35;
+        const y = cy + b.y * k - 15 * k - th / 2;
+        const bx = Math.min(w - tw - 4, Math.max(4, x - tw / 2));
+        let by = Math.max(4, y - th / 2);
+        placed.forEach((p) => { if (bx < p.x + p.w && bx + tw > p.x && by < p.y + p.h && by + th > p.y) by = p.y - th - 6; });
+        if (by < 4) by = Math.max(by, placed.length ? placed[0].y + placed[0].h + 6 : 4);
+        placed.push({ x: bx, y: by, w: tw, h: th });
+        D.rr(ctx, bx, by, tw, th, th * 0.4);
+        ctx.fillStyle = A.color;
+        ctx.fill();
+        ctx.lineWidth = 2.8;
+        ctx.strokeStyle = D.INK;
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(x - 7, by + th - 1);
+        ctx.lineTo(x, Math.max(by + th + 9, Math.min(by + th + 9, cy + b.y * k - 9 * k)));
+        ctx.lineTo(x + 7, by + th - 1);
+        ctx.fillStyle = A.color;
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = A.ink;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(txt, bx + tw / 2, by + th / 2 + 1);
+      }
+      const nt = b.me ? 'VOS' : b.name;
+      ctx.font = `${fs * 0.85}px ${D.FONT_D}`;
+      const nw = ctx.measureText(nt).width + 14, nh = fs * 1.05;
+      const ny = cy + b.y * k + 13 * k;
+      D.rr(ctx, x - nw / 2, ny, nw, nh, nh * 0.35);
+      ctx.fillStyle = b.me ? '#FFE66B' : '#FFFFFF';
+      ctx.fill();
+      ctx.lineWidth = 2.4;
+      ctx.strokeStyle = D.INK;
+      ctx.stroke();
+      ctx.fillStyle = D.INK;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(nt, x, ny + nh / 2 + 1);
+    });
+    ctx.restore();
+    if (fx.banner) {
+      const bf = Math.max(34, Math.min(80, w * 0.09));
+      ctx.save();
+      ctx.translate(w / 2, h / 2);
+      ctx.rotate(-0.04);
+      ctx.font = `${bf}px ${D.FONT_D}`;
+      const tw = ctx.measureText(fx.banner.text).width + bf * 1.2;
+      const th = fx.banner.sub ? bf * 1.9 : bf * 1.4;
+      D.rr(ctx, -tw / 2, -th / 2, tw, th, 22);
+      ctx.fillStyle = '#FFE66B';
+      ctx.fill();
+      ctx.lineWidth = 5;
+      ctx.strokeStyle = D.INK;
+      ctx.stroke();
+      ctx.fillStyle = D.INK;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(fx.banner.text, 0, fx.banner.sub ? -bf * 0.28 : 2);
+      if (fx.banner.sub) {
+        ctx.font = `${bf * 0.42}px ${D.FONT_B}`;
+        ctx.fillText(fx.banner.sub, 0, bf * 0.55);
+      }
+      ctx.restore();
+    }
+  }
+
+  /* ---------- Theater: plays a recording at 60 fps from 15 Hz frames ---------- */
+  function Theater(cv, rec, o) {
+    this.cv = cv;
+    this.rec = rec;
+    this.o = o || {};
+    this.me = this.o.me === undefined ? 0 : this.o.me;
+    this.speed = 1;
+    this.ri = 0;
+    this.phase = 'intro';
+    this.pt = 0;
+    this.rt = 0;
+    this.evIdx = 0;
+    this.hitstop = 0;
+    this.slowT = 0;
+    this.shake = 0;
+    this.sparks = [];
+    this.lastComment = -9;
+    this.doubtSaid = [-9, -9];
+    this.seed = 1;
+    this.running = false;
+    this.done = false;
+    this.clockNow = performance.now() / 1000;
+  }
+  Theater.prototype.fill = function (s, x) {
+    const n = this.rec.names;
+    return s.replace('{A}', n[0]).replace('{B}', n[1]).replace('{X}', n[x] || '').replace('{Y}', n[1 - x] || '');
+  };
+  Theater.prototype.say = function (txt, force) {
+    const now = performance.now() / 1000;
+    if (!force && now - this.lastComment < 1.4) return;
+    this.lastComment = now;
+    if (this.o.onComment) this.o.onComment(txt);
+  };
+  Theater.prototype.start = function () {
+    this.running = true;
+    this.last = performance.now();
+    this.enterIntro();
+    const f = (now) => {
+      if (!this.running) return;
+      this.tick(now);
+      this.raf = requestAnimationFrame(f);
+    };
+    this.raf = requestAnimationFrame(f);
+  };
+  Theater.prototype.stop = function () {
+    this.running = false;
+    cancelAnimationFrame(this.raf);
+  };
+  Theater.prototype.round = function () { return this.rec.rounds[this.ri]; };
+  Theater.prototype.enterIntro = function () {
+    this.phase = 'intro';
+    this.pt = 0;
+    this.rt = 0;
+    this.evIdx = 0;
+    this.whistled = false;
+    this.doubtSaid = [-9, -9];
+  };
+  Theater.prototype.spawn = function (x, y, n, power) {
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * Math.PI * 2, s = (8 + Math.random() * 30) * (power || 1);
+      this.sparks.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: 0.35 + Math.random() * 0.3 });
+    }
+  };
+  Theater.prototype.fireEvents = function () {
+    const r = this.round(), calm = D.reduced();
+    while (this.evIdx < r.events.length && r.events[this.evIdx].t <= this.rt) {
+      const e = r.events[this.evIdx++];
+      this.seed++;
+      if (e.type === 'impact') {
+        if (!calm) { this.hitstop = Math.min(0.12, 0.04 + e.power * 0.002); this.shake = Math.min(14, 4 + e.power * 0.2); }
+        this.spawn(e.x, e.y, 16, 1 + e.power / 40);
+        Snd.thud(e.power);
+        Snd.spark();
+        this.say(e.side ? this.fill(pickLine('side', this.seed), e.who) : pickLine('impact', this.seed));
+      } else if (e.type === 'grind') {
+        this.spawn(e.x, e.y, 5, 0.6);
+        Snd.grind();
+        if (this.seed % 3 === 0) this.say(pickLine('grind', this.seed));
+      } else if (e.type === 'lift') {
+        Snd.lift();
+        if (!calm) this.shake = 6;
+        this.say(this.fill(pickLine('lift', this.seed), e.who), true);
+      } else if (e.type === 'grab') {
+        Snd.grab();
+        this.say(this.fill(pickLine('grab', this.seed), e.who), true);
+      } else if (e.type === 'burst') {
+        Snd.tone(180, 0.3, 'sawtooth', 0.06, 420);
+        this.say(this.fill(pickLine('burst', this.seed), e.who));
+      } else if (e.type === 'edge') {
+        if (!calm) this.slowT = Math.max(this.slowT, 0.5);
+        this.say(this.fill(pickLine('edge', this.seed), e.who));
+      } else if (e.type === 'fall') {
+        if (!calm) { this.slowT = 1.0; this.shake = 12; }
+        let key = 'fall_' + e.cause;
+        if (e.cause === 'solo' && !(this.rec.looks[e.who].sensores || []).includes('linea')) key = 'fall_solo_nosensor';
+        if (e.cause === 'ole') Snd.ole();
+        Snd.fall();
+        this.say(this.fill(pickLine(key, this.seed), e.who), true);
+      } else if (e.type === 'timeout') {
+        Snd.whistle();
+        this.say(pickLine('timeout', 0), true);
+      }
+    }
+  };
+  Theater.prototype.tick = function (now) {
+    const real = Math.min(0.05, (now - this.last) / 1000);
+    this.last = now;
+    const dt = real * this.speed;
+    const r = this.round();
+    if (this.phase === 'intro') {
+      this.pt += dt;
+      if (this.pt > 0.9 && !this.whistled) {
+        this.whistled = true;
+        Snd.whistle();
+        this.say(this.fill(pickLine('start', this.ri), 0), true);
+      }
+      if (this.pt >= 1.3) this.phase = 'play';
+    } else if (this.phase === 'play') {
+      if (this.hitstop > 0) this.hitstop -= real;
+      else {
+        const scale = this.slowT > 0 ? 0.3 : 1;
+        this.slowT = Math.max(0, this.slowT - real);
+        this.rt = Math.min(r.t, this.rt + dt * scale);
+        this.fireEvents();
+        [0, 1].forEach((i) => {
+          const d = lastDecision(r, i, this.rt);
+          if (d && d.conf < 0.35 && this.rt - this.doubtSaid[i] > 6 && this.rt > 2) {
+            this.doubtSaid[i] = this.rt;
+            this.say(this.fill(pickLine('doubt', this.seed++), i));
+          }
+        });
+        if (this.rt >= r.t - 1e-6) {
+          this.phase = 'outro';
+          this.pt = 0;
+          if (this.o.onRoundEnd) this.o.onRoundEnd(this.ri, r);
+        }
+      }
+    } else if (this.phase === 'outro') {
+      this.pt += dt;
+      if (this.pt >= 1.7) {
+        if (this.ri >= this.rec.rounds.length - 1) {
+          this.phase = 'end';
+          this.stop();
+          this.draw();
+          if (this.o.onEnd) this.o.onEnd();
+          return;
+        }
+        this.ri++;
+        this.enterIntro();
+      }
+    }
+    this.shake = Math.max(0, this.shake - real * 30);
+    this.sparks.forEach((s) => { s.x += s.vx * real; s.y += s.vy * real; s.vx *= 0.9; s.vy *= 0.9; s.life -= real; });
+    this.sparks = this.sparks.filter((s) => s.life > 0);
+    this.draw();
+    if (this.o.onHud) this.o.onHud(this);
+  };
+  Theater.prototype.draw = function () {
+    const r = this.round();
+    let banner = null;
+    if (this.phase === 'intro') banner = { text: `Ronda ${this.ri + 1}`, sub: r.layout };
+    else if (this.phase === 'outro') {
+      banner = { text: r.winner < 0 ? 'Ronda empatada' : `¡Ronda para ${this.rec.names[r.winner]}!`, sub: r.cause === 'tiempo' ? 'Se acabó el tiempo' : '' };
+    }
+    drawArena(this.cv, botsAt(this.rec, r, this.rt, this.me), { shake: this.shake, sparks: this.sparks, banner, big: this.o.big });
+  };
+  Theater.prototype.winsSoFar = function () {
+    const w = [0, 0];
+    const upto = this.phase === 'outro' || this.phase === 'end' ? this.ri + 1 : this.ri;
+    this.rec.rounds.slice(0, upto).forEach((x) => { if (x.winner >= 0) w[x.winner]++; });
+    return w;
+  };
+
+  /* ---------- opponents ---------- */
+  const entryCache = {};
+  App.rivalEntry = function (id) {
+    const r = App.opp(id);
+    const e = C.rivalEntry(r);
+    e.look = Object.assign({}, r.look, r.spec);
+    return e;
+  };
+  function computeDuel(id) {
+    return C.recordDuel(App.myEntry(), App.rivalEntry(id));
+  }
+
+  /* ---------- league: figuritas ---------- */
+  const scoutCache = {};
+  function scout(r) {
+    if (scoutCache[r.id]) return scoutCache[r.id];
+    const rm = C.trainModel(r.examples, r.spec.sensores);
+    const per = C.personality(rm, r.spec.herramienta);
+    const tend = C.tendencies(rm, r.spec.herramienta).filter((t) => t.action && t.share >= 0.5);
+    const ICON = { 'cuando lo atacan': ['ataca', 'lo atacan'], 'con el rival lejos': ['dist', 'rival lejos'], 'al borde del ring': ['borde', 'al borde'], 'pegado al rival': ['fuerza', 'pegado'] };
+    const seen = new Set(), facts = [];
+    tend.sort((a, b) => b.share - a.share).forEach((t) => { if (facts.length < 2 && !seen.has(t.action)) { seen.add(t.action); facts.push({ icon: ICON[t.text][0], word: ICON[t.text][1], action: t.action }); } });
+    return (scoutCache[r.id] = { per, facts });
+  }
+  function nextRivalId() {
+    const m = App.currentMission();
+    return m && m.id.startsWith('ganar-') ? m.id.slice(6) : m && m.id === 'chispa' ? 'chispa' : null;
+  }
+  function figu(r, i) {
+    const att = (App.S.league[r.id] && App.S.league[r.id].attempts) || [];
+    const sc = r.id === 'chispa' ? null : scout(r);
+    const ts = sc ? App.topStyle(sc.per) : null;
+    const won = App.won(r.id), next = nextRivalId() === r.id;
+    const stamps = att.slice(-6).map((a) => `<span class="res ${a.w === 1 ? 'w' : a.w === -1 ? 'l' : 'd'}" title="${a.w === 1 ? 'Ganaste' : a.w === -1 ? 'Perdiste' : 'Empate'}">${a.w === 1 ? 'G' : a.w === -1 ? 'P' : 'E'}</span>`).join('');
+    return `<article class="figu tilt${i % 5} ${won ? 'won' : ''} ${next ? 'next' : ''}" style="--fc:${r.look.body}">
+      <div class="figu-top"><span class="figu-n">N.º ${i + 1}</span>${ts ? `<span class="stamp-style" style="--sc:${C.STYLES[ts].color}">${C.STYLES[ts].name}</span>` : '<span class="stamp-style" style="--sc:#8E4EC6">Práctica</span>'}</div>
+      <div class="figu-art"><canvas data-rival="${r.id}" aria-hidden="true"></canvas></div>
+      <h3>${esc(r.name)}</h3>
+      ${sc ? `<ul class="scout">${sc.facts.map((f) => `<li><span class="cond">${I.svg(f.icon, 20)}${f.word}</span><span class="arr">→</span>${App.actChip(f.action, r.spec.herramienta)}</li>`).join('')}</ul>` : '<p class="scout-note">Solo se planta.</p>'}
+      <div class="figu-foot"><span class="stamps">${stamps || '<span class="muted">sin duelos</span>'}</span>
+      <button class="btn ${next ? 'go' : ''}" data-duel="${r.id}" aria-label="Desafiar a ${esc(r.name)}">Desafiar</button></div>
+      ${won && r.id !== 'chispa' ? '<div class="stamp-won" aria-label="Ganado">¡GANADO!</div>' : ''}
+    </article>`;
+  }
+  function renderLeague() {
+    R.mode = 'liga';
+    $('#v-ring').innerHTML = `<div class="league-head"><h2 class="page-title">Liga</h2><span class="hand-note">${I.svg('arrowdoodle', 30)}elegí a quién desafiar</span></div>
+      <div class="figus">${App.OPPONENTS.map(figu).join('')}</div>`;
+    $$('canvas[data-rival]').forEach((cv) => {
+      const r = App.opp(cv.dataset.rival);
+      D.portrait(cv, Object.assign({}, r.look, r.spec), { fit: 27, heading: Math.PI, mood: 'neutral' });
+    });
+    $$('[data-duel]').forEach((b) => b.addEventListener('click', () => startDuel(b.dataset.duel)));
+  }
+
+  /* ---------- duel ---------- */
+  function startDuel(id) {
+    if (!App.S.examples.length) {
+      App.toast('Primero enseñale algo a tu robot.');
+      return App.go('entrenar');
+    }
+    App.go('ring', { duel: id });
+  }
+  function playDuel(id) {
+    stopAll();
+    const r = App.opp(id);
+    const rec = computeDuel(id);
+    const sig = App.sig();
+    R.mode = 'duelo';
+    App.last = { oppId: id, rec, sig };
+    const robot = App.S.robot;
+    $('#v-ring').innerHTML = `
+      <div class="duel">
+        <div class="card tape arena-card" id="arenaCard">
+          <div class="hud">
+            <div class="hud-side"><canvas id="sbA" aria-hidden="true"></canvas><div class="hud-name"><b>${esc(robot.name)}</b><div class="pips" id="pipsA"><i></i><i></i></div></div></div>
+            <div class="clock num" id="clock" aria-label="Tiempo">${C.ROUND_TIME}</div>
+            <div class="hud-side b"><div class="hud-name"><b>${esc(r.name)}</b><div class="pips" id="pipsB"><i></i><i></i></div></div><canvas id="sbB" aria-hidden="true"></canvas></div>
+          </div>
+          <div class="arena"><canvas id="ringCv" aria-label="Ring de sumo"></canvas></div>
+          <div class="cmt"><span class="mic" aria-hidden="true">${I.svg('mic', 24)}</span><p id="comment">Preparados…</p>
+            <div class="cmt-tools"><button class="btn small ghost" id="toLeague" aria-label="Volver a la liga">${I.svg('back', 18)}Liga</button><button class="btn small ghost" id="spd" aria-pressed="false" aria-label="Velocidad doble">${I.svg('fast', 20)}×2</button><button class="btn small ghost" id="mute" aria-label="Sonido">${I.svg(App.S.sound ? 'soundon' : 'soundoff', 20)}</button></div></div>
+        </div>
+      </div>`;
+    D.portrait($('#sbA'), robot, { fit: 26 });
+    D.portrait($('#sbB'), App.rivalEntry(id).look, { fit: 26, heading: Math.PI });
+    let lastKey = '';
+    const th = new Theater($('#ringCv'), rec, {
+      me: 0,
+      onComment: (t) => { const el = $('#comment'); if (el) { el.textContent = t; App.wiggle(el, 'bounce'); } },
+      onHud: (t) => {
+        const w = t.winsSoFar();
+        const key = `${Math.ceil(C.ROUND_TIME - t.rt)}|${w}`;
+        if (key === lastKey) return;
+        lastKey = key;
+        $('#clock').textContent = Math.max(0, Math.ceil(C.ROUND_TIME - t.rt));
+        $$('#pipsA i').forEach((p, i) => p.classList.toggle('on', w[0] > i));
+        $$('#pipsB i').forEach((p, i) => p.classList.toggle('on', w[1] > i));
+      },
+      onEnd: () => finishDuel(id, rec, sig),
+    });
+    R.theater = th;
+    th.start();
+    $('#spd').addEventListener('click', () => {
+      th.speed = th.speed === 1 ? 2 : 1;
+      $('#spd').setAttribute('aria-pressed', th.speed === 2);
+      $('#spd').classList.toggle('on', th.speed === 2);
+    });
+    $('#mute').addEventListener('click', () => {
+      App.S.sound = !App.S.sound;
+      App.save();
+      $('#mute').innerHTML = I.svg(App.S.sound ? 'soundon' : 'soundoff', 20);
+      App.renderNav();
+    });
+    $('#toLeague').addEventListener('click', () => { stopAll(); renderLeague(); });
+  }
+  function finishDuel(id, rec, sig) {
+    R.theater = null;
+    const S = App.S;
+    const w = rec.winner === 0 ? 1 : rec.winner === 1 ? -1 : 0;
+    const lg = (S.league[id] = S.league[id] || { attempts: [] });
+    const prev = lg.attempts[lg.attempts.length - 1];
+    const same = !!prev && prev.sig === sig;
+    if (w === 1 && lg.attempts.some((a) => a.w !== 1)) S.flags.revancha = true;
+    lg.attempts.push({ w, score: rec.wins.slice(), sig, n: S.examples.length });
+    S.history.push({ opp: id, w, n: S.examples.length });
+    rec.rounds.forEach((r) => {
+      if (r.winner === 0 && r.cause === 'ole') S.flags.ole = true;
+      r.events.forEach((e) => {
+        if (e.type === 'fall' && (e.cause === 'ole' || e.cause === 'solo')) {
+          const key = e.cause === 'solo' && !(rec.looks[e.who].sensores || []).includes('linea') ? 'fall_solo_nosensor' : 'fall_' + e.cause;
+          S.funny.push({ opp: id, who: e.who, text: pickLine(key, 0).replace('{X}', rec.names[e.who]).replace('{Y}', rec.names[1 - e.who]) });
+        }
+      });
+    });
+    S.funny = S.funny.slice(-20);
+    if (w === 1) Snd.fanfare(); else Snd.sad();
+    const card = $('#arenaCard');
+    if (!card) return App.changed();
+    const label = w === 1 ? '¡GANASTE!' : w === -1 ? 'PERDISTE' : 'EMPATE';
+    const el = document.createElement('div');
+    el.className = 'end-overlay';
+    el.innerHTML = `<div class="end-box">
+      <canvas id="endBot" aria-hidden="true"></canvas>
+      <div class="stamp-res ${w === 1 ? 'win' : w === -1 ? 'lose' : 'tie'}" role="status">${label}</div>
+      <div class="score num">${rec.wins[0]} – ${rec.wins[1]}</div>
+      ${same ? '<p class="same">Mismo cerebro, mismo resultado: no es suerte.</p>' : ''}
+      <div class="row center"><button class="btn go big" id="toWhy">Ver por qué</button><button class="btn" id="again">Revancha</button></div>
+      <button class="link" id="toLeague2">Liga</button></div>`;
+    card.appendChild(el);
+    D.portrait($('#endBot'), S.robot, { fit: 22, mood: w === 1 ? 'happy' : w === -1 ? 'ko' : 'doubt' });
+    $('#toWhy').addEventListener('click', () => openReplay(App.last));
+    $('#again').addEventListener('click', () => startDuel(id));
+    $('#toLeague2').addEventListener('click', () => renderLeague());
+    $('#toWhy').focus();
+    App.changed();
+  }
+
+  /* ---------- replay ---------- */
+  function keyMoment(r, me) {
+    const mine = r.decisions.filter((d) => d.who === me);
+    const fall = r.events.find((e) => e.type === 'fall' && e.who === me);
+    let d = null;
+    if (fall) d = mine.filter((x) => x.t <= fall.t - 0.3).pop();
+    if (!d) d = mine.slice().sort((a, b) => a.conf - b.conf)[0];
+    return d || null;
+  }
+  App.Ring = {
+    startDuel,
+    openReplayFor(id) {
+      if (!App.S.examples.length) { App.toast('Primero enseñale algo a tu robot.'); return App.go('entrenar'); }
+      if (!App.last || App.last.oppId !== id) App.last = { oppId: id, rec: computeDuel(id), sig: App.sig() };
+      App.go('ring', { replay: true });
+    },
+    Theater, drawArena, sample, botsAt, computeDuel,
+    /* Class mode plugs in here: play a recording that came from the server. */
+    playRecording(rec, o) {
+      stopAll();
+      return new Theater($('#ringCv'), rec, o);
+    },
+  };
+  function openReplay(last) {
+    stopAll();
+    R.mode = 'repe';
+    const rec = last.rec;
+    let round = rec.rounds.findIndex((r) => r.winner === 1);
+    if (round < 0) round = 0;
+    R.rep = { last, rec, round, t: 0, playing: false, sel: null, fixed: {}, note: '' };
+    selectKey();
+    renderReplay();
+  }
+  function selectKey() {
+    const rep = R.rep, d = keyMoment(rep.rec.rounds[rep.round], 0);
+    rep.sel = d;
+    rep.t = d ? d.t : 0;
+  }
+  const EV_ICON = { impact: 'star', lift: 'pala', grab: 'brazo', burst: 'paragolpes', fall: 'x', timeout: 'clock' };
+  const EV_NAME = { impact: 'choque', lift: 'pala', grab: 'pinza', burst: 'embestida', fall: 'se cae', timeout: 'tiempo' };
+  function renderReplay() {
+    const rep = R.rep, rec = rep.rec, r = rec.rounds[rep.round], T = r.t || C.ROUND_TIME;
+    const mine = r.decisions.filter((d) => d.who === 0);
+    const segs = mine.map((d, i) => {
+      const t2 = i + 1 < mine.length ? mine[i + 1].t : T;
+      return `<div class="seg ${d.conf < 0.5 ? 'doubt' : ''}" style="left:${(d.t / T) * 100}%;width:${((t2 - d.t) / T) * 100 + 0.3}%;background:${C.ACT[d.action].color}"></div>`;
+    }).join('');
+    const marks = r.events.filter((e) => EV_ICON[e.type] && (e.type !== 'impact' || e.power > 15)).map((e) => `<span class="mk" style="left:${Math.min(97, Math.max(3, (e.t / T) * 100))}%" title="${EV_NAME[e.type]}">${I.svg(EV_ICON[e.type], 20)}</span>`).join('');
+    $('#v-ring').innerHTML = `
+      <div class="replay">
+        <div class="card tape arena-card">
+          <div class="rounds">${rec.rounds.map((x, i) => `<button class="pill ${i === rep.round ? 'on' : ''}" data-round="${i}" aria-label="Ronda ${i + 1}: ${x.winner === 0 ? 'ganaste' : x.winner === 1 ? 'perdiste' : 'empate'}">R${i + 1} <b>${x.winner === 0 ? 'G' : x.winner === 1 ? 'P' : 'E'}</b></button>`).join('')}</div>
+          <div class="arena"><canvas id="repCv" aria-label="Repetición del duelo"></canvas></div>
+          <div class="transport"><button class="btn small" id="repPlay" aria-label="${rep.playing ? 'Pausa' : 'Reproducir'}">${I.svg(rep.playing ? 'pause' : 'play', 22)}</button>
+            <div class="pencil" id="tl" role="slider" tabindex="0" aria-label="Línea de tiempo" aria-valuemin="0" aria-valuemax="${Math.round(T)}" aria-valuenow="${Math.round(rep.t)}"><div class="track">${segs}</div>${marks}<div class="head" id="tlHead" style="left:${(rep.t / T) * 100}%"></div></div></div>
+        </div>
+        <div class="card why-card" id="why"></div>
+        <button class="link back" id="toLeague">${I.svg('back', 18)}Liga</button>
+      </div>`;
+    drawRep();
+    renderWhy();
+    $$('[data-round]').forEach((b) => b.addEventListener('click', () => { rep.round = +b.dataset.round; rep.playing = false; cancelAnimationFrame(R.raf); selectKey(); renderReplay(); }));
+    const tl = $('#tl');
+    const seek = (ev) => {
+      const rc = tl.getBoundingClientRect();
+      rep.t = Math.max(0, Math.min(T, ((ev.clientX - rc.left) / rc.width) * T));
+      rep.playing = false;
+      cancelAnimationFrame(R.raf);
+      $('#repPlay').innerHTML = I.svg('play', 22);
+      const d = mine.filter((x) => x.t <= rep.t).pop() || mine[0] || null;
+      const changed = d !== rep.sel;
+      rep.sel = d;
+      drawRep();
+      moveHead();
+      if (changed) renderWhy();
+    };
+    let dragging = false;
+    tl.addEventListener('pointerdown', (e) => { dragging = true; tl.setPointerCapture(e.pointerId); seek(e); });
+    tl.addEventListener('pointermove', (e) => { if (dragging) seek(e); });
+    tl.addEventListener('pointerup', () => { dragging = false; });
+    tl.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+        const i = mine.indexOf(rep.sel), j = Math.max(0, Math.min(mine.length - 1, i + (e.key === 'ArrowRight' ? 1 : -1)));
+        rep.sel = mine[j];
+        rep.t = mine[j] ? mine[j].t : 0;
+        drawRep();
+        moveHead();
+        renderWhy();
+        e.preventDefault();
+      }
+    });
+    $('#repPlay').addEventListener('click', () => togglePlay(T, mine));
+    $('#toLeague').addEventListener('click', () => { stopAll(); renderLeague(); });
+  }
+  function drawRep() {
+    const rep = R.rep, r = rep.rec.rounds[rep.round];
+    drawArena($('#repCv'), botsAt(rep.rec, r, rep.t, 0), {});
+  }
+  function moveHead() {
+    const rep = R.rep, T = rep.rec.rounds[rep.round].t || C.ROUND_TIME, hd = $('#tlHead');
+    if (hd) hd.style.left = (rep.t / T) * 100 + '%';
+    const tl = $('#tl');
+    if (tl) tl.setAttribute('aria-valuenow', Math.round(rep.t));
+  }
+  function togglePlay(T, mine) {
+    const rep = R.rep;
+    rep.playing = !rep.playing;
+    $('#repPlay').innerHTML = I.svg(rep.playing ? 'pause' : 'play', 22);
+    if (!rep.playing) {
+      cancelAnimationFrame(R.raf);
+      rep.sel = mine.filter((x) => x.t <= rep.t).pop() || mine[0] || null;
+      return renderWhy();
+    }
+    if (rep.t >= T - 0.05) rep.t = 0;
+    let last = performance.now();
+    const step = (now) => {
+      if (!rep.playing || App.view !== 'ring' || R.mode !== 'repe' || !$('#repCv')) return;
+      rep.t = Math.min(T, rep.t + ((now - last) / 1000) * 1);
+      last = now;
+      drawRep();
+      moveHead();
+      if (rep.t >= T) {
+        rep.playing = false;
+        $('#repPlay').innerHTML = I.svg('play', 22);
+        rep.sel = mine.filter((x) => x.t <= rep.t).pop() || null;
+        return renderWhy();
+      }
+      R.raf = requestAnimationFrame(step);
+    };
+    R.raf = requestAnimationFrame(step);
+  }
+  function renderWhy() {
+    const rep = R.rep, d = rep.sel, S = App.S, tool = rep.rec.looks[0].herramienta, why = $('#why');
+    if (!why) return;
+    if (!d) { why.innerHTML = '<p class="muted">Tocá un momento de la línea.</p>'; return; }
+    const mask = C.visibleMask(rep.rec.looks[0].sensores || []);
+    const key = rep.round + ':' + d.t;
+    const fixed = rep.fixed[key];
+    const full = S.examples.length >= C.BUDGET;
+    const mem = d.nb.map((nb) => {
+      const e = S.examples.find((x) => x.id === nb.id);
+      return e && e.g ? `<span class="thumb"><canvas data-rex="${nb.id}" aria-hidden="true"></canvas><span class="badge" style="background:${C.ACT[nb.a].color};color:${C.ACT[nb.a].ink}">${I.act(nb.a, tool, 16)}</span></span>` : `<span class="thumb gone" title="Lo borraste">${I.svg('trash', 20)}</span>`;
+    }).join('');
+    why.innerHTML = `
+      <div class="decided"><span class="kicker">Seg. ${d.t.toFixed(1).replace('.', ',')}</span><span>Decidió</span>${App.actChip(d.action, tool)}<span class="guess">creo que… <b class="num">${pct(d.conf)} %</b></span></div>
+      <div class="see-row">${App.seeChips(d.f, mask, { hideLocked: true })}</div>
+      <div class="memory"><span class="mem-t">Se acordó de</span><div class="mem-row">${mem}</div></div>
+      ${fixed ? `<div class="note ok"><b>¡Anotado!</b> Le enseñaste ${App.actChip(fixed, tool)}${rep.note ? `<div class="small">${esc(rep.note)}</div>` : ''}</div>
+        <div class="row"><button class="btn go big" id="rematch">¡Revancha!</button></div>`
+      : `<h3 class="ask-q">¿Qué tendría que haber hecho?</h3>
+        <div class="fixes">${C.ACTIONS.map((A) => `<button class="act small" data-fix="${A.id}" style="--c:${A.color};--ink-c:${A.ink}" ${full ? 'disabled' : ''}>${I.act(A.id, tool, 28)}<b>${esc(C.actionLabel(A.id, tool))}</b></button>`).join('')}</div>
+        <div class="row">${full ? '<button class="btn small" id="fullOpen">Borrar una jugada</button>' : ''}<button class="btn small ghost" id="okFine">${I.svg('check', 20)}Estuvo bien</button></div>`}`;
+    $$('canvas[data-rex]').forEach((cv) => {
+      const e = S.examples.find((x) => x.id === +cv.dataset.rex);
+      if (e && e.g) D.situation(cv, e.g, e.f, S.robot, { noTags: true, zoom: true });
+    });
+    App.wireLocks(why);
+    $$('[data-fix]').forEach((b) => b.addEventListener('click', () => fix(b.dataset.fix)));
+    const ok = $('#okFine');
+    if (ok) ok.addEventListener('click', () => { rep.fixed[key] = 'ok'; S.flags.corregido = true; App.Snd.click(); renderWhyOk(key); App.changed(); });
+    const rm = $('#rematch');
+    if (rm) rm.addEventListener('click', () => startDuel(rep.last.oppId));
+    const fo = $('#fullOpen');
+    if (fo) fo.addEventListener('click', () => App.openBrain('ejemplos'));
+  }
+  function renderWhyOk(key) {
+    const rep = R.rep, why = $('#why');
+    delete rep.fixed[key];
+    why.innerHTML = `<div class="note ok"><b>¡Bien!</b> Entonces no cambiamos nada.</div><div class="row"><button class="btn go big" id="rematch">¡Revancha!</button></div>`;
+    $('#rematch').addEventListener('click', () => startDuel(rep.last.oppId));
+  }
+  function fix(a) {
+    const rep = R.rep, d = rep.sel, S = App.S, m = App.model();
+    if (S.examples.length >= C.BUDGET) return;
+    const cf = m.conflicts(d.f, a);
+    rep.note = '';
+    if (cf.length) {
+      S.examples = S.examples.filter((e) => !cf.some((c) => c.id === e.id));
+      rep.note = cf.length === 1 ? 'Cambié una jugada vieja que decía otra cosa.' : `Cambié ${cf.length} jugadas viejas que decían otra cosa.`;
+    }
+    S.examples.push({ id: S.nextId++, f: d.f.slice(), a, g: d.g });
+    S.stats.taught++;
+    S.stats.corrections++;
+    S.stats.actions[a] = true;
+    if (S.stats.taught >= 5) S.flags.ex5 = true;
+    S.flags.corregido = true;
+    rep.fixed[rep.round + ':' + d.t] = a;
+    App.invalidate();
+    Snd.ding();
+    renderWhy();
+    App.wiggle($('#why'), 'bounce');
+    App.changed();
+  }
+
+  function stopAll() {
+    if (R.theater) { R.theater.stop(); R.theater = null; }
+    if (R.rep) R.rep.playing = false;
+    cancelAnimationFrame(R.raf);
+  }
+  App.views.ring = {
+    render(arg) {
+      if (arg && arg.duel) return playDuel(arg.duel);
+      if (arg && arg.replay && App.last) return openReplay(App.last);
+      stopAll();
+      renderLeague();
+    },
+    leave: stopAll,
+  };
+  window.addEventListener('resize', () => { if (R.mode === 'repe' && $('#repCv')) drawRep(); });
+  void entryCache;
+})();
