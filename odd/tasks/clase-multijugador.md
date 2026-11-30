@@ -22,6 +22,14 @@ and a hand-drawn, pretty, unique look.
 - Solo mode keeps working without a class (and if the network fails).
 - Projector page for the teacher: big join code, live ranking, feed, final controls, bets bar, cheers.
 
+## Class session design (user input 2026-11-30)
+Play time ≈ 12:50–13:40 (~45–50 min), ~26 students, must be fun for everyone (girls, non-gamers):
+characters with personality, rich customization, sticker album of non-winning achievements,
+losing leads straight to "teach me this", social features (vote, cheer, class goal), pictures over text.
+Teacher-controlled phases from the projector page: Llegada → Entrenar → Desafíos → "últimos 5 minutos"
+countdown → Torneo (brains frozen, server plays the whole cup instantly, semis + final shown live with
+bets and cheers, each student sees how far their robot got) → Premios. Teacher can advance any phase early.
+
 ## Constraints
 - No real student names stored. Teacher can remove/rename an inappropriate robot name.
 - Never depends on the projector: everything is visible on each student's screen.
