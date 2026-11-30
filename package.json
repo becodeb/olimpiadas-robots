@@ -1,0 +1,11 @@
+{
+  "name": "olimpiadas-robots",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Olimpiadas de Robots: class server (no dependencies)",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "start": "node server/server.mjs",
+    "test": "node --test server/test/*.test.mjs"
+  }
+}

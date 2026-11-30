@@ -926,9 +926,9 @@
   }
 
   const FRAME_DT = 1 / 15;
-  const r1 = (v) => Math.round(v * 10) / 10;
-  const r2 = (v) => Math.round(v * 100) / 100;
-  const r3 = (v) => Math.round(v * 1000) / 1000;
+  const r1 = (v) => Math.round(v * 10) / 10 + 0;
+  const r2 = (v) => Math.round(v * 100) / 100 + 0;
+  const r3 = (v) => Math.round(v * 1000) / 1000 + 0;
   function compactEvent(ev) {
     const o = {};
     for (const k in ev) {
