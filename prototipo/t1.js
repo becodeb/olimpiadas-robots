@@ -1,4 +1,4 @@
-const C=require('./core.js');
+const C=require('../public/core.js');
 const all=[...C.RIVALS];
 const E=all.map(r=>C.rivalEntry(r));
 for(let i=0;i<4;i++)for(let j=0;j<4;j++){ if(i===j)continue;

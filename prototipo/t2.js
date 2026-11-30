@@ -1,4 +1,4 @@
-const C=require('./core.js');
+const C=require('../public/core.js');
 const [a,b]=process.argv.slice(2).map(n=>C.RIVALS.find(r=>r.id===n));
 const m=new C.Match(C.rivalEntry(a),C.rivalEntry(b));
 let last=-1;

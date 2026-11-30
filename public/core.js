@@ -834,7 +834,146 @@
     return { spec: r.spec, model: trainModel(r.examples, r.spec.sensores), name: r.name, look: r.look };
   }
 
+  /* ---------- Class mode: validation, brains and compact recordings ---------- */
+  const FACES = ['feliz', 'decidido', 'dormilon', 'picaro', 'visor', 'ciclope'];
+  const CALCOS = ['ninguno', 'rayo', 'estrella', 'llama', 'corazon', 'flor', 'numero'];
+  const ACCESORIOS = ['ninguno', 'antena', 'cuernos', 'corona', 'monio', 'casco', 'bandera'];
+  const COLOR_RE = /^#[0-9A-Fa-f]{6}$/;
+  const NAME_MAX = 16;
+
+  function isNum(v) {
+    return typeof v === 'number' && Number.isFinite(v);
+  }
+  function isPlainObject(v) {
+    return !!v && typeof v === 'object' && !Array.isArray(v);
+  }
+  function cleanName(name) {
+    return typeof name === 'string' ? name.trim().replace(/\s+/g, ' ') : '';
+  }
+  function validateName(name) {
+    if (typeof name !== 'string') return { ok: false, error: 'El robot necesita un nombre.' };
+    if (/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/.test(name)) return { ok: false, error: 'El nombre tiene caracteres raros.' };
+    const n = name.trim();
+    if (n.length < 1) return { ok: false, error: 'El robot necesita un nombre.' };
+    if (n.length > NAME_MAX) return { ok: false, error: 'El nombre puede tener hasta ' + NAME_MAX + ' letras.' };
+    return { ok: true };
+  }
+  function validateRobot(robot) {
+    const bad = (error) => ({ ok: false, error });
+    if (!isPlainObject(robot)) return bad('Falta el robot.');
+    const nm = validateName(robot.name);
+    if (!nm.ok) return nm;
+    for (const g of ['traccion', 'herramienta', 'bateria']) {
+      if (typeof robot[g] !== 'string' || !PARTS[g].some((p) => p.id === robot[g])) return bad('Pieza desconocida: ' + g + '.');
+    }
+    if (!Array.isArray(robot.sensores) || robot.sensores.length > SENSORS.length) return bad('Sensores inválidos.');
+    const seen = new Set();
+    for (const s of robot.sensores) {
+      if (typeof s !== 'string' || !SENSORS.some((x) => x.id === s) || seen.has(s)) return bad('Sensor desconocido o repetido.');
+      seen.add(s);
+    }
+    for (const c of ['body', 'accent']) {
+      if (typeof robot[c] !== 'string' || !COLOR_RE.test(robot[c])) return bad('Color inválido.');
+    }
+    if (!FACES.includes(robot.face)) return bad('Cara inválida.');
+    if (!CALCOS.includes(robot.calco)) return bad('Calco inválido.');
+    if (!ACCESORIOS.includes(robot.accesorio)) return bad('Accesorio inválido.');
+    const st = specStats(robot);
+    if (!st.okW) return bad('El robot pesa demasiado.');
+    if (!st.okP) return bad('El robot usa demasiados pines.');
+    return { ok: true };
+  }
+  /* Copy of a valid robot with only the whitelisted fields and a tidy name. */
+  function cleanRobot(robot) {
+    return {
+      name: cleanName(robot.name), traccion: robot.traccion, herramienta: robot.herramienta, bateria: robot.bateria,
+      sensores: robot.sensores.slice(), body: robot.body, accent: robot.accent, face: robot.face, calco: robot.calco,
+      accesorio: robot.accesorio,
+    };
+  }
+  function validateExamples(examples) {
+    const bad = (error) => ({ ok: false, error });
+    if (!Array.isArray(examples)) return bad('Faltan los ejemplos.');
+    if (examples.length > BUDGET) return bad('Máximo ' + BUDGET + ' ejemplos.');
+    for (const e of examples) {
+      if (!isPlainObject(e)) return bad('Ejemplo inválido.');
+      if (!Number.isInteger(e.id)) return bad('Ejemplo sin número.');
+      if (!Array.isArray(e.f) || e.f.length !== FEATURES.length || !e.f.every((v) => isNum(v) && v >= 0 && v <= 1)) return bad('Ejemplo con datos inválidos.');
+      if (typeof e.a !== 'string' || !Object.prototype.hasOwnProperty.call(ACT, e.a)) return bad('Acción desconocida.');
+      if (e.g !== undefined) {
+        const g = e.g;
+        if (!isPlainObject(g) || !isPlainObject(g.me) || !isPlainObject(g.rv)) return bad('Ejemplo con geometría inválida.');
+        if (!['x', 'y', 'h'].every((k) => isNum(g.me[k])) || !['x', 'y', 'h', 'vx', 'vy'].every((k) => isNum(g.rv[k]))) return bad('Ejemplo con geometría inválida.');
+      }
+    }
+    return { ok: true };
+  }
+  /* Keeps only the known fields of examples, so storage and recordings stay small. */
+  function cleanExamples(examples) {
+    return examples.map((e) => {
+      const o = { id: e.id, f: e.f.slice(), a: e.a };
+      if (e.g !== undefined) {
+        o.g = {
+          me: { x: e.g.me.x, y: e.g.me.y, h: e.g.me.h },
+          rv: { x: e.g.rv.x, y: e.g.rv.y, h: e.g.rv.h, vx: e.g.rv.vx, vy: e.g.rv.vy },
+        };
+      }
+      return o;
+    });
+  }
+  function brainEntry(robot, examples) {
+    return { spec: robot, model: trainModel(examples, robot.sensores), name: robot.name, look: robot };
+  }
+
+  const FRAME_DT = 1 / 15;
+  const r1 = (v) => Math.round(v * 10) / 10;
+  const r2 = (v) => Math.round(v * 100) / 100;
+  const r3 = (v) => Math.round(v * 1000) / 1000;
+  function compactEvent(ev) {
+    const o = {};
+    for (const k in ev) {
+      const v = ev[k];
+      o[k] = typeof v === 'number' ? (k === 't' ? r2(v) : r1(v)) : v;
+    }
+    return o;
+  }
+  function compactRound(r) {
+    // 15 Hz: the sim records at 30 Hz, so keep every other frame plus the last one
+    const frames = [];
+    let last = -Infinity;
+    r.frames.forEach((f, i) => {
+      const isLast = i === r.frames.length - 1;
+      if (f[0] - last >= FRAME_DT - 1e-6 || isLast) {
+        frames.push([r2(f[0]), r1(f[1]), r1(f[2]), r2(f[3]), r1(f[4]), r1(f[5]), r2(f[6]), f[7], f[8], r2(f[9]), r2(f[10])]);
+        last = f[0];
+      }
+    });
+    const decisions = r.decisions.map((d) => ({
+      t: r2(d.t), who: d.who, action: d.action, conf: r2(d.conf), f: d.f.map(r3),
+      nb: d.nb.map((n) => ({ id: n.id, d: r3(n.d), a: n.a })),
+      g: { me: { x: r1(d.g.me.x), y: r1(d.g.me.y), h: r2(d.g.me.h) }, rv: { x: r1(d.g.rv.x), y: r1(d.g.rv.y), h: r2(d.g.rv.h), vx: r1(d.g.rv.vx), vy: r1(d.g.rv.vy) } },
+    }));
+    return { layout: r.layout, winner: r.winner, cause: r.cause, t: r2(r.t), frames, decisions, events: r.events.map(compactEvent) };
+  }
+  function recordDuel(entryA, entryB) {
+    const m = runDuel(entryA, entryB);
+    return {
+      v: 1,
+      names: [entryA.name, entryB.name],
+      looks: [entryA.look, entryB.look],
+      wins: m.wins.slice(),
+      winner: m.winner === undefined ? -1 : m.winner,
+      rounds: m.rounds.map(compactRound),
+    };
+  }
+  /* Seconds a client needs to replay a recording, including the intro/outro banners of each round. */
+  function recordingDuration(rec) {
+    return rec.rounds.reduce((s, r) => s + r.t + 3.2, 0);
+  }
+
   const API = {
+    FACES, CALCOS, ACCESORIOS, NAME_MAX, validateName, validateRobot, cleanRobot, validateExamples, cleanExamples, brainEntry,
+    recordDuel, recordingDuration, cleanName,
     TAU, clamp, angDiff, rngFrom, RING_R, BOT_R, ROUND_TIME, BUDGET, LIMITS, PARTS, SENSORS, TRACTION,
     FEATURES, FI, ACTIONS, ACT, TOOL_ACTION, STYLES, LAYOUTS, RIVALS, SPARRING, PROBES,
     actionLabel, actionDesc, actionCode, actionStyle, findPart, specStats, visibleMask, trainModel, similarity,
