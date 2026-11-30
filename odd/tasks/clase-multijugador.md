@@ -43,7 +43,7 @@ bets and cheers, each student sees how far their robot got) → Premios. Teacher
 - RDD: off globally (user decision 2026-09-23) → no native review.
 
 ## Tasks
-- [ ] T1 Server + recordings (delegated writer: 2+ non-trivial files) — `server/`, `public/core.js` recording API, `node --test`.
+- [x] T1 Server + recordings (delegated writer: 2+ non-trivial files) — done: 6a8c8b5, 40f2b52, 5e97494; `npm test` 17/17 (parent spot check) — `server/`, `public/core.js` recording API, `node --test`.
 - [ ] T2 Hand-drawn visual system + intuitive solo flow (delegated writer) — rewrite of `public/` UI.
 - [ ] T3 Class features in the student app + projector page (delegated writer).
 - [ ] T4 Dockerfile + Coolify deploy at olimpiadas.becode.com.ar (inline: deploy actions).
