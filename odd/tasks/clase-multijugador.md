@@ -1,0 +1,55 @@
+# Olimpíadas de Robots — versión para clase (multijugador, intuitiva, hecha a mano)
+
+## Objective
+Turn the artifact prototype into a real web app deployed at `https://olimpiadas.becode.com.ar`
+(Coolify of becode), where a whole class (≈24 students, one computer each) plays together.
+
+## Problem / why
+User feedback on the prototype (2026-11-30): liked it, but "too much text and too many buttons,
+you can't tell what to do or which button to press". Wants more interaction between students
+and a hand-drawn, pretty, unique look.
+
+## Scope
+- Intuitive flow: a persistent "mission" bar that always says what to do now, with ONE big action.
+  Advanced brain views (map, influence, code, example list) hidden behind "Ver su cerebro".
+- Hand-drawn visual system: squared-notebook paper, marker colors, wobbly ink strokes ("line boil"),
+  masking-tape panels, handwritten fonts. Legible on a washed-out projector.
+- Class mode (anonymous: robot names only, no real names):
+  teacher creates a class → 4-letter code; students join with code + robot name; brains sync to server;
+  challenge classmates' robots asynchronously (server simulates, sends a recording everyone replays
+  identically); defenses show up as notifications; class ranking; best-design vote; live final started
+  from the projector page, same match on every screen, bets with analyst points and cheers.
+- Solo mode keeps working without a class (and if the network fails).
+- Projector page for the teacher: big join code, live ranking, feed, final controls, bets bar, cheers.
+
+## Constraints
+- No real student names stored. Teacher can remove/rename an inappropriate robot name.
+- Never depends on the projector: everything is visible on each student's screen.
+- No push to GitHub (user decision); deploy with the code embedded in a Coolify Dockerfile
+  (same pattern as imagen-del-dia).
+- Node 22, no npm dependencies on the server (http + fs only). Shared `core.js` runs in browser and server.
+
+## Route / TDD
+- TDD: off (no project configuration, not requested). Ordinary functional checks: `node --test` for
+  the server and a Playwright run of the full flow (Chromium at /usr/bin/chromium, NODE_PATH=/tmp/pw/node_modules).
+- RDD: off globally (user decision 2026-09-23) → no native review.
+
+## Tasks
+- [ ] T1 Server + recordings (delegated writer: 2+ non-trivial files) — `server/`, `public/core.js` recording API, `node --test`.
+- [ ] T2 Hand-drawn visual system + intuitive solo flow (delegated writer) — rewrite of `public/` UI.
+- [ ] T3 Class features in the student app + projector page (delegated writer).
+- [ ] T4 Dockerfile + Coolify deploy at olimpiadas.becode.com.ar (inline: deploy actions).
+- [ ] T5 Full-flow verification on the live site (two students + projector) and report.
+
+## Acceptance criteria
+- A first-time student can go Taller → Entrenar → Ring → Repetición following only the mission bar.
+- Two browsers in the same class: B challenges A, both see the same replay; A gets a notification.
+- Projector starts a final; every student sees the same match, can bet and cheer; bets settle.
+- No console errors; no horizontal scroll at 390 px; works offline in solo mode.
+
+## Progress
+- 2026-11-30: repo created, prototype imported as baseline (adc893f), branch `feat/clase-multijugador`.
+- Engram mirror `odd/clase-multijugador/tasks`: PENDING (mem_save returned ambiguous_project for olimpiadas-robots).
+
+## Next step
+T1.
