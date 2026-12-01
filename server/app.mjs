@@ -45,10 +45,11 @@ const num = (v, d) => (v !== undefined && v !== '' && Number.isFinite(Number(v))
 
 export function createServer(opts = {}) {
   const env = process.env;
+  const clockOffsetMs = num(env.CLOCK_OFFSET_MS, 0);
   const cfg = {
     dataDir: opts.dataDir ?? env.DATA_DIR ?? './data',
     publicDir: opts.publicDir ?? fileURLToPath(new URL('../public/', import.meta.url)),
-    now: opts.now ?? Date.now,
+    now: opts.now ?? (() => Date.now() + clockOffsetMs), // CLOCK_OFFSET_MS: lets a test run "at 12:49" without waiting for it
     avisoMs: num(opts.avisoMs ?? env.AVISO_MS, 5 * 60 * 1000),
     torneoBetMs: num(opts.torneoBetMs ?? env.TORNEO_BET_MS, 20000),
     torneoRevealMs: num(opts.torneoRevealMs ?? env.TORNEO_REVEAL_MS, 6000),

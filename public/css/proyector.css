@@ -149,3 +149,39 @@ body.proj h1, body.proj h2 { font-family: var(--f-display); font-weight: 400; ma
 .pj-aw-mini span { width: 5rem; height: 5rem; border: 3px solid var(--ink); border-radius: 50%; background: color-mix(in srgb, var(--ac) 35%, #fff); display: grid; place-items: center; overflow: hidden; }
 .pj-aw-mini canvas { width: 100%; height: 100%; }
 .pj-aw .hint { position: absolute; bottom: 0; right: 1rem; }
+
+/* ---------- schedule guide (a drawer above the strip; closed by default so the kids only see the stage) ---------- */
+#strip .btn.warn { background: #FFB4A8; }
+#sched { position: fixed; z-index: 62; left: 0; right: 0; bottom: 3.9rem; background: #FFFEF6; border-top: 4px solid var(--ink); padding: .5rem 1.6rem .8rem; font-size: 1.1rem; box-shadow: 0 -6px 0 rgba(42, 40, 51, .18); }
+#sched[hidden] { display: none; }
+.sc-head { display: flex; align-items: center; gap: 1rem; }
+.sc-head h2 { font-size: 1.9rem; display: flex; align-items: center; gap: .5rem; margin-right: auto; }
+.sc-clock { font-family: var(--f-display); font-size: 1.7rem; background: var(--hl); border: 2.5px solid var(--ink); border-radius: 12px; padding: 0 .7rem; transform: rotate(1.5deg); }
+.sw { display: inline-flex; align-items: center; gap: .5rem; border: 2.5px solid var(--ink); background: #fff; border-radius: 999px; padding: .1rem .8rem .1rem .15rem; font-family: var(--f-display); font-size: 1.2rem; cursor: pointer; }
+.sw .knob { width: 1.7rem; height: 1.7rem; border: 2.5px solid var(--ink); border-radius: 50%; background: #FFB4A8; display: block; transition: transform .2s, background .2s; }
+.sw.on { background: #E3F4E9; }
+.sw.on .knob { background: #30A46C; transform: translateX(0); }
+.sw b { font-weight: 400; min-width: 6.4rem; text-align: left; }
+.sc-rec { margin: .2rem 0 .1rem; font-size: 1.45rem; }
+.sc-rec .paused { background: #FFB4A8; border: 2px solid var(--ink); border-radius: 10px; padding: 0 .5rem; margin-right: .4rem; }
+.sc-rec i { color: var(--ink-2); font-style: normal; }
+.sc-track { position: relative; display: grid; grid-template-columns: repeat(6, 1fr); padding-top: .4rem; }
+.sc-line { position: absolute; left: calc(100% / 12); right: calc(100% / 12); top: 2.45rem; border-top: 4px dashed var(--ink); filter: url(#wobble); opacity: .55; }
+.sc-done { position: absolute; left: calc(100% / 12); top: 2.4rem; height: 0; border-top: 6px solid #30A46C; border-radius: 4px; filter: url(#wobble); }
+.sc-stop { position: relative; display: flex; flex-direction: column; align-items: center; gap: .15rem; z-index: 1; }
+.sc-dot { width: 3.6rem; height: 3.6rem; display: grid; place-items: center; border: 3px solid var(--ink); border-radius: 50%; background: #fff; }
+.sc-stop.past .sc-dot { background: #E3F4E9; }
+.sc-stop.on .sc-dot { background: var(--hl); transform: scale(1.18) rotate(-4deg); box-shadow: 3px 3px 0 var(--ink); }
+.sc-stop > b { font-family: var(--f-display); font-weight: 400; font-size: 1.25rem; line-height: 1.05; text-align: center; }
+.sc-stop.on > b { font-size: 1.45rem; }
+.sc-time { font: inherit; font-size: 1.25rem; width: 6.6rem; text-align: center; border: 2.5px solid var(--ink); border-radius: 10px; background: #fff; padding: .05rem .2rem; }
+.sc-time.none { border: 0; background: none; color: var(--ink-2); font-size: 1.1rem; }
+.sc-time:invalid { background: #FFD9D2; }
+.sc-now { position: absolute; top: -.45rem; transform: translateX(-50%); z-index: 2; pointer-events: none; display: flex; flex-direction: column; align-items: center; }
+.sc-now b { font-family: var(--f-display); font-weight: 400; font-size: 1rem; background: #E5484D; color: #fff; border: 2px solid var(--ink); border-radius: 8px; padding: 0 .4rem; line-height: 1.2; }
+.sc-now::after { content: ''; width: 0; height: 0; border-left: .45rem solid transparent; border-right: .45rem solid transparent; border-top: .7rem solid #E5484D; filter: drop-shadow(0 1px 0 var(--ink)); }
+.sc-foot { display: flex; align-items: center; gap: 1rem; margin-top: .5rem; }
+.sc-foot .btn { font-size: 1.25rem; padding: .25rem .9rem .2rem; }
+.sc-foot .btn .flip { transform: rotate(180deg); }
+.sc-err { color: #B3202A; font-size: 1.25rem; flex: 1; }
+.sc-foot .link { margin-left: auto; font-size: 1.15rem; }

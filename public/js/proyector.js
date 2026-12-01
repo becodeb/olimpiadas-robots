@@ -121,7 +121,7 @@
         P.backoff = Math.min(15000, P.backoff * 2);
       }
     };
-    ['jugador', 'feed', 'duelo', 'voto', 'fase', 'torneo', 'apuestas', 'porra', 'reset'].forEach((ev) => es.addEventListener(ev, (e) => {
+    ['jugador', 'feed', 'duelo', 'voto', 'fase', 'torneo', 'apuestas', 'porra', 'reset', 'horario'].forEach((ev) => es.addEventListener(ev, (e) => {
       try { onEvent(ev, JSON.parse(e.data)); } catch (err) { console.error(err); }
     }));
   }
@@ -156,6 +156,8 @@
     } else if (ev === 'fase') {
       soft(d.serverNow);
       setPhase(d.phase, d.avisoEndsAt);
+      if (S.view) S.view.phase = d.phase;
+      if (S.open) drawSched();
       if (d.phase === 'premios' || d.phase === 'torneo') render();
     } else if (ev === 'torneo') {
       P.torneo = d;
@@ -168,6 +170,10 @@
     } else if (ev === 'porra') {
       floatCheer(d);
       return;
+    } else if (ev === 'horario') {
+      S.view = d;
+      soft(d.serverNow);
+      drawSched();
     }
     render();
   }
@@ -430,6 +436,7 @@
     ['campeon', 'CAMPEÓN', 'crown', '#FFC53D'],
   ];
   const awardList = () => AW.filter(([k]) => P.awards && P.awards[k]);
+  const AW_FIRST_MS = 4000, AW_EVERY_MS = 7000;
   function drawAwards(stage) {
     const list = awardList();
     const sig = P.revealed + '|' + list.length;
@@ -439,19 +446,23 @@
     const cur = shown[shown.length - 1];
     let html;
     if (!P.awards) html = `<div class="pj-big">${I.svg('trophy', 140)}<h1>Premios</h1></div>`;
-    else if (!cur) html = `<div class="pj-big pj-aw">${I.svg('trophy', 160)}<h1>¡Los premios!</h1><p class="hint">Espacio o clic para ver el primero</p></div>`;
+    else if (!cur) html = `<div class="pj-big pj-aw">${I.svg('trophy', 160)}<h1>¡Los premios!</h1><p class="hint">Enseguida sale el primero…</p></div>`;
     else {
       const [k, title, icon, color] = cur;
       const a = P.awards[k];
       html = `<div class="pj-aw" style="--ac:${color}"><div class="pj-aw-card"><header>${I.svg(icon, 70)}<b>${title}</b></header><canvas data-aw="${k}"></canvas><h2>${esc(a.name)}</h2><p>${esc(a.text)}</p></div>
         <div class="pj-aw-mini">${shown.slice(0, -1).map(([kk, , ic, col]) => `<span style="--ac:${col}"><canvas data-aw="${kk}"></canvas></span>`).join('')}</div>
-        ${P.revealed >= list.length ? '' : '<p class="hint">Espacio o clic para el siguiente</p>'}</div>`;
+        ${P.revealed >= list.length ? '' : '<p class="hint">Sigue solo (clic para adelantar)</p>'}</div>`;
     }
     stage.innerHTML = html;
     $$('canvas[data-aw]', stage).forEach((cv) => D.portrait(cv, P.awards[cv.dataset.aw].robot, { fit: 24, mood: 'happy' }));
     if (cur) { burst(cur[0] === 'campeon' ? 260 : 120); App.Snd.fanfare(); }
+    // nobody has to click: the next award comes by itself (a click or the space bar just gets there sooner)
+    clearTimeout(P.awTimer);
+    if (P.awards && P.revealed < list.length) P.awTimer = setTimeout(nextAward, P.revealed === 0 ? AW_FIRST_MS : AW_EVERY_MS);
   }
   function nextAward() {
+    clearTimeout(P.awTimer);
     if (P.phase !== 'premios' || !P.awards) return;
     if (P.revealed < awardList().length) { P.revealed++; P.sig.aw = null; render(); }
   }
@@ -489,6 +500,7 @@
       <div class="acts">
         ${next ? `<button class="btn go" id="pjNext" ${P.building ? 'disabled' : ''}>${NEXT_BTN[P.phase]} ${I.svg('back', 18, 'flip')}</button>` : ''}
         ${P.phase === 'premios' && P.awards && P.revealed < awardList().length ? `<button class="btn go" id="pjAw">Siguiente premio</button>` : ''}
+        <button class="btn small ghost ${S.view && !S.view.auto ? 'warn' : ''}" id="pjSched" aria-label="Horario de la clase">${I.svg('clock', 20)} ${schedChip()}</button>
         <button class="btn small ghost" id="pjRobotsBtn">${I.svg('people', 20)} Robots <b class="num">${P.players.size}</b></button>
         <button class="btn small ghost" id="pjNew">Clase nueva</button>
         <button class="btn small ghost" id="pjSnd" aria-label="Sonido">${I.svg(App.S.sound ? 'soundon' : 'soundoff', 20)}</button>
@@ -511,6 +523,7 @@
     if (b.id === 'pjAw') return nextAward();
     if (b.id === 'pjNew') { confirmFor = 'nueva'; return drawStrip(); }
     if (b.id === 'pjRobotsBtn') return toggleDrawer();
+    if (b.id === 'pjSched') return toggleSched();
     if (b.id === 'pjSnd') { App.S.sound = !App.S.sound; App.save(); return drawStrip(); }
     if (b.id === 'pjFull') return toggleFull();
     if (b.dataset.no !== undefined) { confirmFor = null; return drawStrip(); }
@@ -562,6 +575,125 @@
   });
   setInterval(() => { if (!$('#drawer').hidden && !document.activeElement.closest('#drawer')) drawDrawer(); }, 3000);
 
+  /* ---------- schedule guide: the class timeline, the recommendation and the time editor ---------- */
+  const S = { view: null, open: false, draft: null, err: '', timer: 0 };
+  const PH_ICON = { llegada: 'people', entrenar: 'brain', desafios: 'ring', aviso: 'clock', torneo: 'trophy', premios: 'crown' };
+  const hmToMin = (hm) => { const m = /^(\d\d):(\d\d)$/.exec(hm || ''); return m ? +m[1] * 60 + +m[2] : null; };
+  const BA_FMT = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Argentina/Buenos_Aires', hourCycle: 'h23', hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  function baNow() {
+    const p = {};
+    BA_FMT.formatToParts(new Date(nowS())).forEach((x) => { p[x.type] = x.value; });
+    return +p.hour * 60 + +p.minute + +p.second / 60;
+  }
+  const fmtHM = (min) => String(Math.floor(min / 60) % 24).padStart(2, '0') + ':' + String(Math.floor(min) % 60).padStart(2, '0');
+  const inMin = (m) => (m < 1 ? 'menos de 1 min' : m < 90 ? `${Math.round(m)} min` : `${Math.floor(m / 60)} h ${Math.round(m % 60)} min`);
+  function schedChip() {
+    const v = S.view;
+    if (!v) return 'Horario';
+    if (!v.auto) return 'Horario: en pausa';
+    const nx = v.steps.find((x) => x.at && hmToMin(x.at) > baNow() && ORDER.indexOf(x.id) > ORDER.indexOf(P.phase));
+    return nx ? `${nx.at}` : 'Horario';
+  }
+  async function loadSched() {
+    const r = await api('GET', cls('/horario'), undefined, true);
+    if (!r.ok) return;
+    S.view = r.json;
+    soft(r.json.serverNow);
+    drawSched();
+    drawStrip();
+  }
+  function toggleSched() {
+    S.open = !S.open;
+    $('#sched').hidden = !S.open;
+    if (S.open) { S.draft = null; S.err = ''; $('#sched').innerHTML = ''; loadSched().then(drawSched); }
+  }
+  /* x position (0..1) of a clock time along the 6 stops: stop i sits at (i + .5) / 6, "llegada" has no time */
+  function xOfTime(min, steps) {
+    const times = steps.map((s) => (s.at ? hmToMin(s.at) : null));
+    times[0] = times[1] - 30;
+    const x = (i) => (i + 0.5) / steps.length;
+    if (min <= times[0]) return x(0);
+    for (let i = 1; i < steps.length; i++) if (min <= times[i]) return x(i - 1) + ((min - times[i - 1]) / (times[i] - times[i - 1])) * (x(i) - x(i - 1));
+    return x(steps.length - 1);
+  }
+  function drawSched() {
+    const el = $('#sched');
+    if (!S.open || !S.view) return;
+    const v = S.view, now = baNow(), cur = ORDER.indexOf(P.phase);
+    const times = S.draft || v.times;
+    const nxt = v.steps.find((x) => x.at && hmToMin(x.at) > now && ORDER.indexOf(x.id) > cur);
+    const nextPhase = ORDER[cur + 1];
+    // the skeleton is built once so typing in a time box is never interrupted by a redraw
+    if (!$('.sc-track', el)) {
+      el.innerHTML = `<div class="sc-head"><h2>${I.svg('clock', 34)} Horario de la clase</h2>
+          <button class="sw" id="scAuto" role="switch" aria-checked="false"><i class="knob"></i><b></b></button>
+          <span class="sc-clock num" id="scClock"></span><button class="btn small ghost" id="scClose" aria-label="Cerrar">${I.svg('x', 22)}</button></div>
+        <p class="sc-rec" id="scRec"></p>
+        <div class="sc-track" id="scTrack"><i class="sc-line"></i><i class="sc-done" id="scDone"></i><span class="sc-now" id="scNowMark"><b class="num"></b></span>
+          ${v.steps.map((st, i) => `<div class="sc-stop" data-ph="${st.id}"><span class="sc-dot">${I.svg(PH_ICON[st.id], 30)}</span><b>${esc(st.label)}</b>
+            ${st.at ? `<input type="time" class="sc-time" data-t="${st.id}" aria-label="Hora de ${esc(st.label)}" required>` : '<span class="sc-time none">al llegar</span>'}</div>`).join('')}</div>
+        <div class="sc-foot"><button class="btn go" id="scNext"></button><span class="sc-err" id="scErr" role="alert"></span>
+          <button class="btn small" id="scSave" hidden>Guardar horarios</button><button class="link" id="scReset">Volver a los recomendados</button></div>`;
+    }
+    const sw = $('#scAuto', el);
+    sw.setAttribute('aria-checked', String(v.auto));
+    sw.classList.toggle('on', v.auto);
+    $('b', sw).textContent = v.auto ? 'Automático' : 'En pausa';
+    $('#scClock', el).textContent = fmtHM(now);
+    $('#scRec', el).innerHTML = (v.auto ? '' : '<span class="paused">En pausa: la clase no cambia sola.</span> ')
+      + `Ahora: <b>${esc(v.steps.find((x) => x.id === P.phase)?.label || '')}</b>.`
+      + (nxt ? ` Próximo: <b>${esc(nxt.label)}</b> a las <b>${nxt.at}</b> <i>(en ${inMin(hmToMin(nxt.at) - now)})</i>` : ' Ya no quedan pasos.');
+    const track = $('#scTrack', el);
+    const fx = xOfTime(now, v.steps);
+    $('#scDone', el).style.width = `${Math.max(0, (fx - 0.5 / 6) * 100)}%`;
+    const mark = $('#scNowMark', el);
+    mark.style.left = `${fx * 100}%`;
+    $('b', mark).textContent = fmtHM(now);
+    $$('.sc-stop', track).forEach((st, i) => {
+      st.classList.toggle('on', i === cur);
+      st.classList.toggle('past', i < cur);
+      const inp = $('input', st);
+      if (inp && document.activeElement !== inp && !S.draft) inp.value = v.times[st.dataset.ph];
+    });
+    const next = $('#scNext', el);
+    next.hidden = !nextPhase;
+    if (nextPhase) next.innerHTML = `Pasar ahora: ${esc(LABEL[nextPhase])} ${I.svg('back', 18, 'flip')}`;
+    next.disabled = !!P.building;
+    $('#scErr', el).textContent = S.err;
+    $('#scSave', el).hidden = !S.draft;
+    $('#scReset', el).hidden = JSON.stringify(v.times) === JSON.stringify(v.defaults) && !S.draft;
+  }
+  async function putSched(body) {
+    const r = await api('PUT', cls('/horario'), body, true);
+    if (r.ok) { S.view = r.json; S.draft = null; S.err = ''; } else S.err = (r.json && r.json.error) || 'No se pudo guardar.';
+    drawSched();
+    drawStrip();
+    return r.ok;
+  }
+  $('#sched').addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    App.Snd.click();
+    if (b.id === 'scClose') return toggleSched();
+    if (b.id === 'scAuto') return putSched({ auto: !S.view.auto });
+    if (b.id === 'scReset') { S.draft = null; return putSched({ reset: true }); }
+    if (b.id === 'scSave') return putSched({ times: S.draft });
+    if (b.id === 'scNext') {
+      const next = ORDER[ORDER.indexOf(P.phase) + 1];
+      if (next === 'torneo') { toggleSched(); confirmFor = 'torneo'; return drawStrip(); }
+      return goPhase(next);
+    }
+  });
+  $('#sched').addEventListener('input', (e) => {
+    const inp = e.target.closest('input[data-t]');
+    if (!inp) return;
+    S.draft = Object.assign({}, S.draft || S.view.times, { [inp.dataset.t]: inp.value });
+    S.err = '';
+    $('#scSave').hidden = false;
+    $('#scReset').hidden = false;
+  });
+  setInterval(() => { if (S.open) drawSched(); }, 5000);
+
   /* ---------- boot ---------- */
   setInterval(() => {
     const v = P.view;
@@ -582,6 +714,7 @@
     await syncClock();
     connect();
     await loadState();
+    loadSched();
     drawStrip();
     window.__proy = { P };
   })();
