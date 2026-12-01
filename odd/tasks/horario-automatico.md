@@ -25,8 +25,10 @@ always finish by 13:40 (or 2 min before); kids may continue alone; times editabl
   moment; a clean win celebrates and moves on. Same rule for league, classmates and Copa.
 - Battery must matter (user 2026-12-01): drain by effort (idle ~0, driving low, pushing in contact high,
   tool use a big chunk, embestida the most), persists across the duel's rounds; chica ≈ 25 s of nonstop
-  pushing, grande ≈ 50 s. Below 20 % the robot gets slow/weak; at 0 it barely moves. In the ring: big
-  battery bar per robot, small battery over each robot (red + blinking when low), tired face,
+  pushing, grande ≈ 50 s. Below 20 % the robot gets slow/weak; at 0 it barely moves. In the ring: a TALL
+  VERTICAL hand-drawn battery on each side of the ring (under each robot's name, ~ring height; yours left,
+  rival right; green→yellow→red, big %, blinking red + crossed bolt below 20 %; horizontal bars on narrow
+  screens), also in the synced Copa and the projector, small battery over each robot (red + blinking when low), tired face,
   commentator lines. Rebalance machine rivals and keep duels resolving (fewer timeouts).
 
 ## Route / TDD
