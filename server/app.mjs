@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Core from './core-bridge.mjs';
 import { Store } from './store.mjs';
-import { pickCode } from './words.mjs';
+import { pickCode, pickHomeCode, normalizeHomeCode } from './words.mjs';
 import { createStatic } from './static.mjs';
 import { TZ, TIMED, DEFAULT_TIMES, CUP_MARGIN_MS, localParts, atToday, validateTimes, layoutCup } from './schedule.mjs';
 import {
@@ -19,11 +19,14 @@ const MAX_BODY = 64 * 1024;
 const MAX_PLAYERS = 40;
 const MAX_DUELS = 300;
 const MAX_FEED = 100;
-const MAX_NOTIFICATIONS = 20;
+const MAX_NOTIFICATIONS = 50;
+const MAX_PROGRESS = 32 * 1024; // serialized bytes of the client progress blob (flags, stickers, league results)
+const MAX_CUPS = 5;
+const FREE_AFTER_MS = 10 * 60 * 1000; // the awards stay up this long, then the class goes back to free play
 const REC_CACHE = 20;
 const PING_MS = 20000;
 const PORRAS = ['vamos', 'ole', 'uh', 'aplauso'];
-const PHASES = ['llegada', 'entrenar', 'desafios', 'aviso', 'torneo', 'premios'];
+const PHASES = ['llegada', 'entrenar', 'desafios', 'aviso', 'torneo', 'premios', 'libre'];
 const MAX_MOMENTS = 60;
 
 class HttpError extends Error {
@@ -60,6 +63,8 @@ export function createServer(opts = {}) {
     challengeCooldownMs: num(opts.challengeCooldownMs ?? env.CHALLENGE_COOLDOWN_MS, 8000),
     porraCooldownMs: num(opts.porraCooldownMs ?? env.PORRA_COOLDOWN_MS, 1500),
     writeDebounceMs: num(opts.writeDebounceMs, 1000),
+    codeRateMax: num(opts.codeRateMax ?? env.CODE_RATE_MAX, 10), // POST /api/codigo per IP per minute
+    codeFailMax: num(opts.codeFailMax ?? env.CODE_FAIL_MAX, 40), // wrong codes per minute, all IPs together
     maxAgeMs: opts.maxAgeMs,
     quiet: !!opts.quiet,
   };
@@ -88,7 +93,7 @@ export function createServer(opts = {}) {
     dir: cfg.dataDir,
     debounceMs: cfg.writeDebounceMs,
     maxAgeMs: cfg.maxAgeMs,
-    onLoad: (cls) => (ensureSchedule(cls), scheduleTorneo(cls)),
+    onLoad: (cls) => (migrate(cls), ensureSchedule(cls), scheduleTorneo(cls)),
   });
   store.init();
   const serveStatic = createStatic(cfg.publicDir);
@@ -106,6 +111,59 @@ export function createServer(opts = {}) {
     if (typeof sc.auto !== 'boolean') sc.auto = true;
     if (!sc.fired || typeof sc.fired !== 'object') sc.fired = {};
     return sc;
+  }
+
+  /* ---------- home codes ---------- */
+  /** Every class on disk, loaded (a handful at most). */
+  function everyClass() {
+    return [...store.codes].map((c) => store.get(c)).filter(Boolean);
+  }
+  function homeCodesInUse() {
+    const used = new Set();
+    for (const c of everyClass()) for (const p of Object.values(c.players)) if (p.homeCode) used.add(p.homeCode);
+    return used;
+  }
+  /** Gives every player without one a short unique code ("LUNA-472"). Returns true when something changed. */
+  function ensureHomeCodes(cls) {
+    let used = null, changed = false;
+    for (const p of Object.values(cls.players)) {
+      if (p.homeCode) continue;
+      used ??= homeCodesInUse();
+      p.homeCode = pickHomeCode(used);
+      used.add(p.homeCode);
+      changed = true;
+    }
+    return changed;
+  }
+  function findByHomeCode(code) {
+    for (const cls of everyClass()) for (const p of Object.values(cls.players)) if (p.homeCode === code) return { cls, p };
+    return null;
+  }
+
+  /* ---------- loading old class files ---------- */
+  /** When the awards went up in a class file (the last "premios" feed line, else the end of the cup, else its last touch). */
+  function premiosStartedAt(cls) {
+    if (cls.phaseAt) return cls.phaseAt;
+    for (let i = (cls.feed || []).length - 1; i >= 0; i--) if (cls.feed[i].text === '¡Hora de los premios!') return cls.feed[i].at;
+    const ms = cls.torneo && cls.torneo.matches ? cls.torneo.matches.map((m) => m.endsAt || 0) : [];
+    return Math.max(0, ...ms) || cls.touchedAt || 0;
+  }
+  /** Runs once when a class file is read: nothing a robot has ever earned is touched, only added to. */
+  function migrate(cls) {
+    let changed = false;
+    if (!cls.players || typeof cls.players !== 'object') cls.players = {};
+    for (const p of Object.values(cls.players)) {
+      if (!Array.isArray(p.notifications)) (p.notifications = [], changed = true);
+    }
+    if (ensureHomeCodes(cls)) changed = true;
+    // today's class stays in the "premios" screen forever otherwise: after the awards, the game is free play
+    if (cls.phase === 'premios' && !cls.libre && now() - premiosStartedAt(cls) > FREE_AFTER_MS) {
+      cls.phase = 'libre';
+      cls.libre = true;
+      cls.avisoEndsAt = null;
+      changed = true;
+    }
+    if (changed) store.markDirty(cls);
   }
 
   /* ---------- the one active class ---------- */
@@ -165,8 +223,8 @@ export function createServer(opts = {}) {
     if (cls.feed.length > MAX_FEED) cls.feed.splice(0, cls.feed.length - MAX_FEED);
     emit(cls, 'feed', item);
   }
-  function notify(p, text, duelId, matchId) {
-    p.notifications.push({ at: now(), text, duelId: duelId ?? null, matchId: matchId ?? null });
+  function notify(p, text, duelId, matchId, extra) {
+    p.notifications.push({ at: now(), text, duelId: duelId ?? null, matchId: matchId ?? null, ...(extra || {}) });
     if (p.notifications.length > MAX_NOTIFICATIONS) p.notifications.splice(0, p.notifications.length - MAX_NOTIFICATIONS);
   }
   const dirty = (cls) => store.markDirty(cls);
@@ -183,6 +241,7 @@ export function createServer(opts = {}) {
     const used = new Set();
     for (const d of cls.duels) d.refs.forEach((r) => used.add(r));
     if (cls.torneo) for (const m of cls.torneo.matches) (m.refs || []).forEach((r) => used.add(r));
+    for (const c of cls.cups || []) for (const m of c.torneo.matches) (m.refs || []).forEach((r) => used.add(r));
     for (const r of Object.keys(cls.snaps)) if (!used.has(r)) delete cls.snaps[r];
   }
   function recordFromRefs(cls, refs) {
@@ -221,15 +280,18 @@ export function createServer(opts = {}) {
     desafios: '¡Se abrieron los desafíos!',
     aviso: '¡Últimos 5 minutos para entrenar!',
     premios: '¡Hora de los premios!',
+    libre: '¡Se juega en casa! Sin horarios: desafiá cuando quieras.',
   };
   function setPhase(cls, phase) {
     cls.phase = phase;
+    cls.phaseAt = now();
+    cls.libre = phase === 'libre' || (cls.libre && phase === 'premios'); // free play survives a hand-made Copa
     // with the timetable on, the countdown runs to the minute the Copa is due; otherwise it is the default 5 minutes
     const sc = cls.schedule;
     const due = sc && sc.auto ? atToday(now(), sc.times.torneo) : 0;
     cls.avisoEndsAt = phase === 'aviso' ? (due > now() ? due : now() + cfg.avisoMs) : null;
     if (phase === 'premios') cls.awards = computeAwards(cls);
-    else cls.awards = null;
+    else if (phase !== 'libre') cls.awards = null; // free play keeps showing the last awards
     if (PHASE_FEED[phase]) pushFeed(cls, PHASE_FEED[phase]);
     emitPhase(cls);
     dirty(cls);
@@ -292,8 +354,22 @@ export function createServer(opts = {}) {
     setPhase(cls, 'premios');
   }
 
+  /** In free play a new Copa may be held by hand once the last one is over. */
+  const canReplayCup = (cls) => cls.libre && cls.phase !== 'torneo' && !!cls.torneo.champion;
+  /** Puts the finished Copa (and its awards) on the shelf so a new one can start; nothing in it is dropped. */
+  function shelveCup(cls) {
+    if (!cls.torneo) return;
+    cls.cups = [...(cls.cups || []), { torneo: cls.torneo, awards: cls.awards, moments: cls.moments || [], endedAt: now() }].slice(-MAX_CUPS);
+    cls.torneo = null;
+    cls.awards = null;
+    cls.moments = [];
+    for (const t of cls.rt.timers) clearTimeout(t);
+    cls.rt.timers = [];
+    cls.rt.torneoEmitted = null;
+  }
+
   async function startTorneo(cls, o = {}) {
-    if (cls.torneo) fail(409, 'La Copa ya se jugó en esta clase.');
+    if (cls.torneo && !canReplayCup(cls)) fail(409, 'La Copa ya se jugó en esta clase.');
     if (cls.rt.building) fail(409, 'Ya se está armando la Copa.');
     const field = Object.values(cls.players).filter((p) => p.examples.length > 0);
     if (field.length < 2) fail(400, 'Hacen falta al menos 2 robots que hayan aprendido algo.');
@@ -349,7 +425,7 @@ export function createServer(opts = {}) {
       // With the timetable on, the Copa has to end CUP_MARGIN_MS before the awards: squeeze it if it starts late.
       const sc = ensureSchedule(cls);
       const premiosAt = atToday(t0, sc.times.premios);
-      const deadline = sc.auto && premiosAt > t0 ? premiosAt - CUP_MARGIN_MS : Infinity;
+      const deadline = !cls.libre && sc.auto && premiosAt > t0 ? premiosAt - CUP_MARGIN_MS : Infinity;
       const plan = layoutCup(real, { reveal: cfg.torneoRevealMs, gap: cfg.torneoGapMs, lead: cfg.torneoLeadMs, bet: cfg.torneoBetMs }, deadline - t0);
       if (!plan.fits && o.requireFit) fail(409, 'Ya no hay tiempo para la Copa.');
       const P = plan.params;
@@ -368,6 +444,7 @@ export function createServer(opts = {}) {
         m.results = {};
         cursor = m.endsAt + P.gap;
       }
+      if (cls.torneo) shelveCup(cls);
       cls.torneo = { id: 't' + hex(3), startedAt: t0, size, rounds, entrants, matches, revealAt, champion: null, squeezed: plan.params.bet < cfg.torneoBetMs || plan.live < Math.min(3, real.length), overtime: !plan.fits };
       cls.moments = [...(cls.moments || []), ...moments].slice(-MAX_MOMENTS);
       cls.avisoEndsAt = null;
@@ -390,7 +467,7 @@ export function createServer(opts = {}) {
 
 
   /* ---------- the timetable: automatic phases ---------- */
-  const LABELS = { llegada: 'Llegada', entrenar: 'Entrenar', desafios: 'Desafíos', aviso: 'Últimos 5 min', torneo: 'Copa', premios: 'Premios' };
+  const LABELS = { llegada: 'Llegada', entrenar: 'Entrenar', desafios: 'Desafíos', aviso: 'Últimos 5 min', torneo: 'Copa', premios: 'Premios', libre: 'Modo libre' };
   const phaseIdx = (p) => PHASES.indexOf(p);
 
   /** A manual change at this moment settles every step whose time has already come: auto must not apply them again
@@ -411,9 +488,9 @@ export function createServer(opts = {}) {
     const sc = ensureSchedule(cls), n = now();
     const steps = [{ id: 'llegada', label: LABELS.llegada, at: null, atMs: null }];
     for (const id of TIMED) steps.push({ id, label: LABELS[id], at: sc.times[id], atMs: atToday(n, sc.times[id]) });
-    const next = steps.find((x) => x.atMs !== null && x.atMs > n && phaseIdx(x.id) > phaseIdx(cls.phase)) || null;
+    const next = cls.libre ? null : steps.find((x) => x.atMs !== null && x.atMs > n && phaseIdx(x.id) > phaseIdx(cls.phase)) || null;
     return {
-      auto: sc.auto, times: { ...sc.times }, defaults: { ...DEFAULT_TIMES }, tz: TZ, serverNow: n, nowHM: localParts(n).hm,
+      libre: !!cls.libre, auto: sc.auto, times: { ...sc.times }, defaults: { ...DEFAULT_TIMES }, tz: TZ, serverNow: n, nowHM: localParts(n).hm,
       phase: cls.phase, steps, next: next ? { phase: next.id, label: next.label, at: next.at, inMs: next.atMs - n } : null,
     };
   }
@@ -429,6 +506,14 @@ export function createServer(opts = {}) {
       sc.day = lp.date;
       sc.fired = {};
       dirty(cls);
+    }
+    if (cls.libre) {
+      // free play has no timetable; only the awards screen of a hand-made Copa goes back to it after a while
+      if (cls.phase === 'premios' && n - (cls.phaseAt || 0) > FREE_AFTER_MS) {
+        setPhase(cls, 'libre');
+        emitSchedule(cls);
+      }
+      return;
     }
     if (!sc.auto) return;
     const t = cls.torneo;
@@ -470,7 +555,8 @@ export function createServer(opts = {}) {
       duels: cls.duels.slice(-40).reverse().map(summarizeDuel),
       feed: cls.feed.slice(-30).reverse(),
       torneo: cls.torneo ? { id: cls.torneo.id, state: torneoView(cls.torneo, now()).state } : null,
-      awards: cls.phase === 'premios' ? cls.awards || (cls.awards = computeAwards(cls)) : null,
+      libre: !!cls.libre,
+      awards: cls.phase === 'premios' ? cls.awards || (cls.awards = computeAwards(cls)) : cls.phase === 'libre' ? cls.awards || null : null,
     };
   }
 
@@ -529,12 +615,13 @@ export function createServer(opts = {}) {
     const p = {
       id, key: hex(16), robot, examples: [], rating: 1000, minRating: 1000, wins: 0, losses: 0, draws: 0, points: START_POINTS,
       voteTo: null, createdAt: t, updatedAt: t, notifications: [], cheers: 0, chMade: 0, chWon: 0, style: null,
+      homeCode: pickHomeCode(homeCodesInUse()), progress: null,
     };
     cls.players[id] = p;
     pushFeed(cls, `${robot.name} entró a la clase`);
     emitPlayer(cls, 'joined', p);
     dirty(cls);
-    return { status: 201, body: { id, key: p.key, robot } };
+    return { status: 201, body: { id, key: p.key, robot, homeCode: p.homeCode } };
   });
 
   route('PUT', '/api/clases/:code/jugadores/:id', ({ params, req, body }) => {
@@ -548,11 +635,54 @@ export function createServer(opts = {}) {
     robot.name = uniqueName(robot.name, takenNames(cls, p.id));
     p.robot = robot;
     p.examples = Core.cleanExamples(body.examples);
+    if (body.progress !== undefined) storeProgress(p, body.progress);
     p.style = playerStyle(p.robot, p.examples);
     p.updatedAt = now();
     emitPlayer(cls, 'updated', p);
     dirty(cls);
     return { ok: true, robot, nEx: p.examples.length, updatedAt: p.updatedAt };
+  });
+
+  /* Only the progress (flags, stickers, league results), without touching the robot: it also works during the Copa. */
+  route('PUT', '/api/clases/:code/jugadores/:id/progreso', ({ params, req, body }) => {
+    const cls = getClass(params.code);
+    const p = authPlayer(cls, params.id, req);
+    storeProgress(p, body.progress);
+    dirty(cls);
+    return { ok: true, progressAt: p.progressAt };
+  });
+
+  /* Home code -> the same player, anywhere: { classCode, id, key, robot, examples, progress, homeCode }. */
+  const codeHits = new Map(); // ip -> recent attempt times
+  let codeFails = [];
+  route('POST', '/api/codigo', ({ req, body }) => {
+    const t = now();
+    const xff = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
+    const ip = xff || req.socket.remoteAddress || '?';
+    const recent = (codeHits.get(ip) || []).filter((x) => t - x < 60000);
+    codeFails = codeFails.filter((x) => t - x < 60000);
+    if (recent.length >= cfg.codeRateMax || codeFails.length >= cfg.codeFailMax) fail(429, 'Probaste muchas veces. Esperá un minuto y probá de nuevo.');
+    recent.push(t);
+    codeHits.set(ip, recent);
+    if (codeHits.size > 500) for (const [k, v] of codeHits) if (!v.some((x) => t - x < 60000)) codeHits.delete(k);
+    const code = normalizeHomeCode(body.code);
+    const hit = code && findByHomeCode(code);
+    if (!hit) {
+      codeFails.push(t);
+      fail(404, 'No encontramos ese código. Fijate que esté bien escrito: son 4 letras y 3 números.');
+    }
+    const { cls, p } = hit;
+    return { classCode: cls.code, id: p.id, key: p.key, robot: p.robot, examples: p.examples, progress: p.progress || null, homeCode: p.homeCode, active: cls.code === activeCode };
+  });
+
+  /* Teacher: every robot with its home code (to hand out or copy). */
+  route('GET', '/api/clases/:code/codigos', ({ params, req }) => {
+    const cls = getClass(params.code);
+    authTeacher(req);
+    ensureHomeCodes(cls);
+    return Object.values(cls.players)
+      .sort((a, b) => a.robot.name.localeCompare(b.robot.name, 'es'))
+      .map((p) => ({ id: p.id, name: p.robot.name, homeCode: p.homeCode }));
   });
 
   route('GET', '/api/clases/:code/jugadores/:id/cerebro', ({ params }) => {
@@ -572,7 +702,7 @@ export function createServer(opts = {}) {
         if (b) myBets[m.id] = { pick: b.pick, amount: b.amount, delta: m.settled ? (m.results[p.id] ?? 0) : null };
       }
     }
-    return { points: p.points, myBets, myVote: p.voteTo, notifications: p.notifications.slice(-MAX_NOTIFICATIONS).reverse() };
+    return { points: p.points, myBets, myVote: p.voteTo, homeCode: p.homeCode, notifications: p.notifications.slice(-MAX_NOTIFICATIONS).reverse() };
   });
 
   route('DELETE', '/api/clases/:code/jugadores/:id', ({ params, req }) => {
@@ -661,7 +791,16 @@ export function createServer(opts = {}) {
       if (cls.phase !== 'torneo') await startTorneo(cls);
     } else if (cls.phase === 'torneo' && cls.torneo && !cls.torneo.matches[cls.torneo.matches.length - 1].settled) {
       fail(409, 'La Copa está en juego. Esperá a que termine.');
-    } else setPhase(cls, body.phase);
+    } else if (body.phase === 'libre') {
+      if (cls.phase !== 'libre') setPhase(cls, 'libre');
+    } else {
+      // back to the timetable for a new class: the old Copa goes on the shelf, nothing else is touched
+      if (cls.libre) {
+        if (cls.torneo && cls.torneo.champion) shelveCup(cls);
+        cls.libre = false;
+      }
+      setPhase(cls, body.phase);
+    }
     markFired(cls);
     emitSchedule(cls);
     return { phase: cls.phase, avisoEndsAt: cls.avisoEndsAt };
@@ -730,7 +869,7 @@ export function createServer(opts = {}) {
     else if (rec.winner === 1) (to.wins++, from.losses++);
     else (from.draws++, to.draws++);
     const verdict = rec.winner === 1 ? '¡ganaste!' : rec.winner === 0 ? 'perdiste' : 'empataron';
-    notify(to, `${from.robot.name} desafió a tu robot: ${verdict}`, duel.id);
+    notify(to, `${from.robot.name} desafió a tu robot: ${verdict}`, duel.id, null, { kind: 'desafio', from: from.id, fromName: from.robot.name, result: rec.winner === 1 ? 'ganaste' : rec.winner === 0 ? 'perdiste' : 'empate' });
     pushFeed(cls, duelFeedText(rec));
     funnyMoments(rec, [from.id, to.id], [from.robot, to.robot]).forEach((x) => cls.moments.push(x));
     if (cls.moments.length > MAX_MOMENTS) cls.moments.splice(0, cls.moments.length - MAX_MOMENTS);
@@ -825,6 +964,15 @@ export function createServer(opts = {}) {
     });
     return false; // already answered, keep the connection open
   });
+
+  /** The client's own progress blob: any plain JSON object up to 32 KB (the server never looks inside). */
+  function storeProgress(p, progress) {
+    if (progress === null) return void (p.progress = null);
+    if (!progress || typeof progress !== 'object' || Array.isArray(progress) || Object.getPrototypeOf(progress) !== Object.prototype) fail(400, 'El progreso no se entiende.');
+    if (JSON.stringify(progress).length > MAX_PROGRESS) fail(413, 'El progreso es demasiado grande.');
+    p.progress = progress;
+    p.progressAt = now();
+  }
 
   function checkRobot(robot) {
     const v = Core.validateRobot(robot);
