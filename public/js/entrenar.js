@@ -43,7 +43,7 @@
     if (!L.sit) newSituation();
     const S = App.S, R = S.robot, tool = R.herramienta, m = App.model();
     const p = m.predict(L.sit.f);
-    const n = S.examples.length, full = n >= C.BUDGET;
+    const n = S.examples.length, full = false; // at the budget, teach() replaces the most redundant example
     const mood = L.mood !== 'neutral' ? L.mood : !n || p.conf < 0.5 ? 'doubt' : 'neutral';
     const guessed = n ? p.action : null;
     const busy = L.anim || !!L.pending || full;
@@ -327,7 +327,7 @@
   /* Adds one example. `force` skips the contradiction check. */
   function teach(a, btn, force) {
     const S = App.S;
-    if (S.examples.length >= C.BUDGET || L.anim) return;
+    if (L.anim) return;
     const m = App.model();
     if (!force) {
       const cf = m.conflicts(L.sit.f, a);
@@ -340,6 +340,8 @@
       }
     }
     const rect = btn ? btn.getBoundingClientRect() : null;
+    const room = App.makeRoom();
+    if (room) App.toast(room, 3200);
     const e = { id: S.nextId++, f: L.sit.f.slice(), a, g: { me: L.sit.me, rv: L.sit.rv } };
     S.examples.push(e);
     S.stats.taught++;

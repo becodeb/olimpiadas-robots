@@ -61,6 +61,24 @@
   let _model = null;
   App.model = () => (_model = _model || C.trainModel(App.S.examples, App.S.robot.sensores));
   App.invalidate = () => { _model = null; };
+  /* Never block teaching at the budget: when full, drop the most redundant example (the one closest to
+     another example with the same action; the oldest if none repeat). Returns a short note or ''. */
+  App.makeRoom = function () {
+    const ex = App.S.examples;
+    if (ex.length < C.BUDGET) return '';
+    const m = App.model();
+    let drop = 0, best = Infinity;
+    for (let i = 0; i < ex.length; i++) {
+      for (let j = 0; j < ex.length; j++) {
+        if (i === j || ex[i].a !== ex[j].a) continue;
+        const d = m.dist(ex[i].f, ex[j].f);
+        if (d < best) { best = d; drop = i; }
+      }
+    }
+    const gone = ex.splice(drop, 1)[0];
+    App.invalidate();
+    return `Ya tenía ${C.BUDGET}: saqué la jugada #${gone.id}, que se repetía.`;
+  };
   App.myEntry = () => C.brainEntry(JSON.parse(JSON.stringify(App.S.robot)), App.S.examples.slice());
   App.lookOf = (entry) => Object.assign({}, entry.look, entry.spec);
   App.sig = () => JSON.stringify([App.S.robot.traccion, App.S.robot.herramienta, App.S.robot.bateria, App.S.robot.sensores, App.S.examples.map((e) => [e.id, e.a])]);

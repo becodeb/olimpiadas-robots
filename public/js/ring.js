@@ -839,7 +839,7 @@
     const mask = C.visibleMask(rep.rec.looks[rep.me].sensores || []);
     const key = rep.round + ':' + d.t;
     const fixed = rep.fixed[key];
-    const full = S.examples.length >= C.BUDGET;
+    const full = false; // at the budget, fix() replaces the most redundant example instead of blocking
     const mem = d.nb.map((nb) => {
       const e = S.examples.find((x) => x.id === nb.id);
       return e && e.g ? `<span class="thumb"><canvas data-rex="${nb.id}" aria-hidden="true"></canvas><span class="badge" style="background:${C.ACT[nb.a].color};color:${C.ACT[nb.a].ink}">${I.act(nb.a, tool, 16)}</span></span>` : `<span class="thumb gone" title="Lo borraste">${I.svg('trash', 20)}</span>`;
@@ -879,13 +879,15 @@
   }
   function fix(a) {
     const rep = R.rep, d = rep.sel, S = App.S, m = App.model();
-    if (S.examples.length >= C.BUDGET) return;
     const cf = m.conflicts(d.f, a);
     rep.note = '';
     if (cf.length) {
       S.examples = S.examples.filter((e) => !cf.some((c) => c.id === e.id));
+      App.invalidate();
       rep.note = cf.length === 1 ? 'Cambié una jugada vieja que decía otra cosa.' : `Cambié ${cf.length} jugadas viejas que decían otra cosa.`;
     }
+    const room = App.makeRoom();
+    if (room) rep.note = (rep.note ? rep.note + ' ' : '') + room;
     S.examples.push({ id: S.nextId++, f: d.f.slice(), a, g: d.g });
     S.stats.taught++;
     S.stats.corrections++;
