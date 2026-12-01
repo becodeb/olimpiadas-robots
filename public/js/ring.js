@@ -46,6 +46,12 @@
     for (const x of r.decisions) { if (x.who === who && x.t <= t) d = x; else if (x.t > t) break; }
     return d;
   }
+  /* Battery of robot `who` at time t, read from its decisions (they already carry it as feature 6). */
+  function batAt(r, who, t) {
+    let d = lastDecision(r, who, t);
+    if (!d) d = r.decisions.find((x) => x.who === who);
+    return d ? d.f[C.FI.bat] : 1;
+  }
   function botsAt(rec, r, t, meIdx) {
     const s = sample(r, t);
     return [0, 1].map((i) => {
@@ -497,9 +503,9 @@
       <div class="duel ${o.big ? 'big' : ''}">
         <div class="card tape arena-card" id="arenaCard">
           <div class="hud">
-            <div class="hud-side"><canvas id="sbA" aria-hidden="true"></canvas><div class="hud-name"><b>${esc(rec.names[0])}</b><div class="pips" id="pipsA"><i></i><i></i></div></div></div>
+            <div class="hud-side"><canvas id="sbA" aria-hidden="true"></canvas><div class="hud-name"><b>${esc(rec.names[0])}</b><div class="hud-line"><div class="pips" id="pipsA"><i></i><i></i></div><span class="hud-bat" id="batA"></span></div></div></div>
             <div class="clock num" id="clock" aria-label="Tiempo">${C.ROUND_TIME}</div>
-            <div class="hud-side b"><div class="hud-name"><b>${esc(rec.names[1])}</b><div class="pips" id="pipsB"><i></i><i></i></div></div><canvas id="sbB" aria-hidden="true"></canvas></div>
+            <div class="hud-side b"><div class="hud-name"><b>${esc(rec.names[1])}</b><div class="hud-line"><span class="hud-bat" id="batB"></span><div class="pips" id="pipsB"><i></i><i></i></div></div></div><canvas id="sbB" aria-hidden="true"></canvas></div>
           </div>
           <div class="arena"><canvas id="ringCv" aria-label="Ring de sumo"></canvas></div>
           <div class="cmt"><span class="mic" aria-hidden="true">${I.svg('mic', 24)}</span><p id="comment">Preparados…</p>
@@ -515,7 +521,8 @@
       onHud: (t) => {
         const w = t.winsSoFar();
         const left = Math.max(0, Math.ceil(C.ROUND_TIME - t.rt));
-        const key = `${left}|${w}`;
+        const bats = [batAt(t.round(), 0, t.rt), batAt(t.round(), 1, t.rt)];
+        const key = `${left}|${w}|${bats.map((b) => Math.round(b * 100))}`;
         if (key === lastKey) return;
         lastKey = key;
         const clk = $h('#clock');
@@ -523,6 +530,10 @@
         clk.textContent = left;
         $$h('#pipsA i').forEach((p, i) => p.classList.toggle('on', w[0] > i));
         $$h('#pipsB i').forEach((p, i) => p.classList.toggle('on', w[1] > i));
+        ['A', 'B'].forEach((k, i) => {
+          const el = $h('#bat' + k);
+          if (el) el.innerHTML = `${I.bigBattery(bats[i], 24)}<span class="num">${Math.round(bats[i] * 100)} %</span>`;
+        });
       },
       onEnd: () => { R.theater = null; if (o.onEnd) o.onEnd(rec); },
     });
@@ -732,6 +743,7 @@
     }).join('');
     why.innerHTML = `
       <div class="decided"><span class="kicker">Seg. ${d.t.toFixed(1).replace('.', ',')}</span><span>Decidió</span>${App.actChip(d.action, tool)}<span class="guess">creo que… <b class="num">${pct(d.conf)} %</b></span></div>
+      ${App.scoreboard(d.f, { small: true })}
       <div class="see-row">${App.seeChips(d.f, mask, { hideLocked: true })}</div>
       <div class="memory"><span class="mem-t">Se acordó de</span><div class="mem-row">${mem}</div></div>
       ${fixed ? `<div class="note ok"><b>¡Anotado!</b> Le enseñaste ${App.actChip(fixed, tool)}${rep.note ? `<div class="small">${esc(rep.note)}</div>` : ''}</div>
