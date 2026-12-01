@@ -38,7 +38,9 @@
     { id: 'chispa', modes: ['solo', 'clase'], text: () => 'Probalo contra Chispa', btn: () => '¡Al ring!', act: () => App.Ring.startDuel('chispa'), done: () => !!(App.S.league.chispa && App.S.league.chispa.attempts.length) },
     ...RIVAL_IDS.map(rivalMission),
     { id: 'figuritas', modes: ['solo', 'clase'], text: () => '¡Ganaste la liga! Mirá tus figuritas', btn: () => 'Figuritas', act: () => App.go('album'), done: () => !!App.S.flags.albumSeen },
-    { id: 'fin', modes: ['solo', 'clase'], text: () => 'Seguí mejorando tu robot', btn: () => 'Entrenar', act: () => App.go('entrenar'), done: () => false },
+    // Liga 2: the four champions open when the first four are beaten, and the missions keep going
+    ...App.LIGA2.map(rivalMission),
+    { id: 'fin', modes: ['solo', 'clase'], text: () => (App.liga2Done() ? '¡Liga de campeones completa! Seguí mejorando' : 'Seguí mejorando tu robot'), btn: () => 'Entrenar', act: () => App.go('entrenar'), done: () => false },
   );
 
   const active = () => App.missions.filter((m) => !m.modes || m.modes.includes(App.mode));
@@ -129,7 +131,9 @@
     const close = App.modal(`
       <h1 class="intro-title">Olimpíadas de Robots</h1>
       <div class="intro-cards">${cards.map((c, i) => `<div class="intro-card tilt${i}"><canvas data-intro="${c.cv}" aria-hidden="true"></canvas><div class="intro-n">${i + 1}</div><p>${esc(c.t)}</p></div>`).join('')}</div>
-      <div class="center"><button class="btn go big wiggle" id="introGo">¡Empezar!</button></div>`, (m, cl) => {
+      <div class="center"><button class="btn go big wiggle" id="introGo">¡Empezar!</button></div>
+      <div class="center"><button class="link" id="introCode">Ya tengo un robot: poné tu código</button></div>`, (m, cl) => {
+      $('#introCode', m).addEventListener('click', () => { if (App.showRestore) App.showRestore(); else App.toast('Sin conexión con la clase.', 2500); });
       $('#introGo', m).addEventListener('click', () => {
         App.S.introSeen = true;
         App.save();

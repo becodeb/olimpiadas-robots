@@ -69,6 +69,7 @@
       return {
         look: rec.looks[i], x: b.x, y: b.y, h: b.h, fallT: b.fall, lift: b.fl & 1, grab: o.fl & 2,
         action, conf, tool: rec.looks[i].herramienta, name: rec.names[i], me: i === meIdx,
+        cost: action ? C.actionCost(action, rec.looks[i].herramienta) : 0,
         bat, tired: bat < LOW,
         mood: b.fall > 0 ? 'ko' : bat < LOW ? 'tired' : action && conf < 0.4 ? 'doubt' : action === 'empujar' || action === 'herramienta' ? 'angry' : 'neutral',
       };
@@ -76,6 +77,21 @@
   }
 
   /* ---------- arena drawing ---------- */
+  const BOLT = typeof Path2D === 'function' ? new Path2D('M13.4 2.8 5.4 13.2h5.6l-1.2 8 8-10.6h-5.6z') : null;
+  /* A little yellow bolt (the energy cost), drawn like the notebook icon; (x, y) is its top-left corner. */
+  function drawBolt(ctx, x, y, size) {
+    if (!BOLT) return;
+    ctx.save();
+    ctx.translate(x - size * 0.2, y - size * 0.12);
+    ctx.scale((size * 1.15) / 24, (size * 1.15) / 24);
+    ctx.fillStyle = '#FFE14D';
+    ctx.strokeStyle = D.INK;
+    ctx.lineWidth = 2.6;
+    ctx.lineJoin = 'round';
+    ctx.fill(BOLT);
+    ctx.stroke(BOLT);
+    ctx.restore();
+  }
   function drawArena(cv, bots, fx) {
     const fc = D.fit(cv);
     if (!fc) return;
@@ -132,9 +148,13 @@
       }
       if (b.action) {
         const A = C.ACT[b.action], q = b.conf < 0.4;
-        const txt = `${q ? '¿' : ''}${C.actionLabel(b.action, b.tool)}${q ? '?' : '!'} ${pct(b.conf)} %`;
+        // "¡Empujar! −⚡⚡⚡": what it does and how much battery it takes (drawn bolts, no emoji); a doubt also shows its %
+        const lab = `${q ? '¿' : '¡'}${C.actionLabel(b.action, b.tool)}${q ? '?' : '!'}${q ? ' ' + pct(b.conf) + ' %' : ''}`;
+        const cost = b.cost || 0, bolt = fs * 0.8, gapW = fs * 0.12;
         ctx.font = `${fs}px ${D.FONT_D}`;
-        const tw = ctx.measureText(txt).width + fs * 0.9, th = fs * 1.35;
+        const minus = cost ? ' −' : '';
+        const lw = ctx.measureText(lab + minus).width;
+        const tw = lw + (cost ? cost * (bolt + gapW) : 0) + fs * 0.9, th = fs * 1.35;
         const y = cy + b.y * k - 15 * k - th / 2 - bh - 4;
         const bx = Math.min(w - tw - 4, Math.max(4, x - tw / 2));
         let by = Math.max(4, y - th / 2);
@@ -155,9 +175,11 @@
         ctx.fill();
         ctx.stroke();
         ctx.fillStyle = A.ink;
-        ctx.textAlign = 'center';
+        ctx.textAlign = 'left';
         ctx.textBaseline = 'middle';
-        ctx.fillText(txt, bx + tw / 2, by + th / 2 + 1);
+        const x0 = bx + fs * 0.45;
+        ctx.fillText(lab + minus, x0, by + th / 2 + 1);
+        for (let n = 0; n < cost; n++) drawBolt(ctx, x0 + lw + n * (bolt + gapW), by + th / 2 - bolt * 0.5, bolt);
       }
       const nt = b.me ? 'VOS' : b.name;
       ctx.font = `${fs * 0.85}px ${D.FONT_D}`;
@@ -507,7 +529,7 @@
   Theater.prototype.draw = function () {
     const r = this.round();
     let banner = null;
-    if (this.phase === 'intro') banner = { text: `Ronda ${this.ri + 1}`, sub: r.layout };
+    if (this.phase === 'intro') banner = this.ri === 2 ? { text: 'Ronda 3: ¡media pila!', sub: r.layout + ' · cada uno arranca con la mitad' } : { text: `Ronda ${this.ri + 1}`, sub: r.layout };
     else if (this.phase === 'outro') {
       banner = { text: r.winner < 0 ? 'Ronda empatada' : `¡Ronda para ${this.rec.names[r.winner]}!`, sub: r.cause === 'tiempo' ? 'Se acabó el tiempo' : '' };
     }
@@ -567,8 +589,14 @@
   }
   function renderLeague() {
     R.mode = 'liga';
+    const l1 = [C.SPARRING, ...C.RIVALS], open2 = App.liga1Done();
+    const liga2 = open2
+      ? `<div class="figus">${C.RIVALS2.map((r, i) => figu(r, l1.length + i)).join('')}</div>`
+      : `<div class="card tape locked-league">${I.svg('lock', 36)}<p>Ganale a <b>los 4 rivales</b> de la Liga y se abre la <b>Liga de campeones</b>.</p><div class="row">${App.LIGA1.map((id) => `<span class="lg-dot ${App.won(id) ? 'on' : ''}" title="${esc(App.opp(id).name)}"></span>`).join('')}</div></div>`;
     $('#v-ring').innerHTML = `<div class="league-head"><h2 class="page-title">Liga</h2><span class="hand-note">${I.svg('arrowdoodle', 30)}elegí a quién desafiar</span></div>
-      <div class="figus">${App.OPPONENTS.map(figu).join('')}</div>`;
+      <div class="figus">${l1.map(figu).join('')}</div>
+      <div class="league-head l2"><h2 class="page-title">Liga de campeones</h2>${App.liga2Done() ? `<span class="count-chip">${I.svg('crown', 26)} ¡Completa!</span>` : ''}</div>
+      ${liga2}`;
     $$('canvas[data-rival]').forEach((cv) => {
       const r = App.opp(cv.dataset.rival);
       D.portrait(cv, Object.assign({}, r.look, r.spec), { fit: 27, heading: Math.PI, mood: 'neutral' });
@@ -651,9 +679,20 @@
     if (back) back.addEventListener('click', () => { stopAll(); o.back(); });
     return th;
   }
+  /* Battery robot `me` had left when the round that won the duel ended (its last decision is the best reading we have). */
+  function endBattery(rec, me) {
+    for (let i = rec.rounds.length - 1; i >= 0; i--) {
+      const r = rec.rounds[i];
+      if (r.winner !== me) continue;
+      const mine = r.decisions.filter((d) => d.who === me);
+      return mine.length ? mine[mine.length - 1].f[C.FI.bat] : 1;
+    }
+    return 0;
+  }
   function finishDuel(id, rec, sig) {
     const S = App.S;
     const w = rec.winner === 0 ? 1 : rec.winner === 1 ? -1 : 0;
+    if (w === 1 && endBattery(rec, 0) > 0.5) S.flags.pilaSobrada = true;
     const lg = (S.league[id] = S.league[id] || { attempts: [] });
     const prev = lg.attempts[lg.attempts.length - 1];
     const same = !!prev && prev.sig === sig;
@@ -715,7 +754,7 @@
       if (!App.last || App.last.oppId !== id) App.last = { oppId: id, rec: computeDuel(id), sig: App.sig() };
       App.go('ring', { replay: true });
     },
-    Theater, drawArena, sample, botsAt, computeDuel, playRec, openReplay,
+    Theater, drawArena, sample, botsAt, computeDuel, playRec, openReplay, endBattery,
     /* Class mode plugs in here: play a recording that came from the server. */
     playRecording(rec, o) {
       stopAll();
@@ -748,6 +787,10 @@
       const t2 = i + 1 < mine.length ? mine[i + 1].t : T;
       return `<div class="seg ${d.conf < 0.5 ? 'doubt' : ''}" style="left:${(d.t / T) * 100}%;width:${((t2 - d.t) / T) * 100 + 0.3}%;background:${C.ACT[d.action].color}"></div>`;
     }).join('');
+    const costs = mine.map((d, i) => {
+      const t2 = i + 1 < mine.length ? mine[i + 1].t : T, n = C.actionCost(d.action, rec.looks[me].herramienta);
+      return n ? `<i class="seg-cost c${n}" style="left:${(d.t / T) * 100}%;width:${((t2 - d.t) / T) * 100 + 0.3}%" title="gasta ${n === 1 ? 'poca' : n === 2 ? 'bastante' : 'mucha'} pila"></i>` : '';
+    }).join('');
     const marks = r.events.filter((e) => EV_ICON[e.type] && (e.type !== 'impact' || e.power > 15)).map((e) => `<span class="mk" style="left:${Math.min(97, Math.max(3, (e.t / T) * 100))}%" title="${EV_NAME[e.type]}">${I.svg(EV_ICON[e.type], 20)}</span>`).join('');
     $('#v-ring').innerHTML = `
       <div class="replay">
@@ -755,7 +798,7 @@
           <div class="rounds">${rec.rounds.map((x, i) => `<button class="pill ${i === rep.round ? 'on' : ''}" data-round="${i}" aria-label="Ronda ${i + 1}: ${x.winner === me ? 'ganaste' : x.winner === 1 - me ? 'perdiste' : 'empate'}">R${i + 1} <b>${x.winner === me ? 'G' : x.winner === 1 - me ? 'P' : 'E'}</b></button>`).join('')}</div>
           <div class="arena"><canvas id="repCv" aria-label="Repetición del duelo"></canvas></div>
           <div class="transport"><button class="btn small" id="repPlay" aria-label="${rep.playing ? 'Pausa' : 'Reproducir'}">${I.svg(rep.playing ? 'pause' : 'play', 22)}</button>
-            <div class="pencil" id="tl" role="slider" tabindex="0" aria-label="Línea de tiempo" aria-valuemin="0" aria-valuemax="${Math.round(T)}" aria-valuenow="${Math.round(rep.t)}"><div class="track">${segs}</div>${marks}<div class="head" id="tlHead" style="left:${(rep.t / T) * 100}%"></div></div></div>
+            <div class="pencil" id="tl" role="slider" tabindex="0" aria-label="Línea de tiempo" aria-valuemin="0" aria-valuemax="${Math.round(T)}" aria-valuenow="${Math.round(rep.t)}"><div class="costrow" aria-hidden="true">${costs}</div><div class="track">${segs}</div>${marks}<div class="head" id="tlHead" style="left:${(rep.t / T) * 100}%"></div></div></div>
         </div>
         <div class="card why-card" id="why"></div>
         <button class="link back" id="toLeague">${I.svg('back', 18)}${esc(rep.last.backLabel || 'Liga')}</button>
@@ -845,7 +888,7 @@
       return e && e.g ? `<span class="thumb"><canvas data-rex="${nb.id}" aria-hidden="true"></canvas><span class="badge" style="background:${C.ACT[nb.a].color};color:${C.ACT[nb.a].ink}">${I.act(nb.a, tool, 16)}</span></span>` : `<span class="thumb gone" title="Lo borraste">${I.svg('trash', 20)}</span>`;
     }).join('');
     why.innerHTML = `
-      <div class="decided"><span class="kicker">Seg. ${d.t.toFixed(1).replace('.', ',')}</span><span>Decidió</span>${App.actChip(d.action, tool)}<span class="guess">creo que… <b class="num">${pct(d.conf)} %</b></span></div>
+      <div class="decided"><span class="kicker">Seg. ${d.t.toFixed(1).replace('.', ',')}</span><span>Decidió</span>${App.actChip(d.action, tool)}${I.cost(C.actionCost(d.action, tool), 16)}<span class="guess">creo que… <b class="num">${pct(d.conf)} %</b></span></div>
       ${App.scoreboard(d.f, { small: true })}
       <div class="see-row">${App.seeChips(d.f, mask, { hideLocked: true })}</div>
       <div class="memory"><span class="mem-t">Se acordó de</span><div class="mem-row">${mem}</div></div>

@@ -1014,6 +1014,76 @@
       ],
     },
   ];
+  /* ---------- Liga 2: "Liga de campeones" ----------
+     Four tougher machine rivals for whoever beat the first four: the same four styles, but they also read the clock
+     (they stop waiting when time is short) and the sidestep/push they do near the edge is safer. Furia and the rest
+     are as heavy as the 800 g limit lets them be. Every one of them can be beaten (the tests check it): they are
+     hard, not unfair. */
+  const RIVALS2 = [
+    {
+      id: 'furia', name: 'Furia', style: 'embestidor', league: 2,
+      intro: 'La campeona de las embestidas. Carga con todo y siente cuando la atacan de costado.',
+      spec: { traccion: 'ruedas', herramienta: 'paragolpes', bateria: 'grande', sensores: ['ultra', 'linea', 'lateral'] },
+      look: { body: '#C2261B', accent: '#FFC21A', face: 'decidido', calco: 'llama', accesorio: 'corona' },
+      examples: [
+        ex({ dist: 0.8, ang: 0.05 }, 'empujar'), ex({ dist: 0.5, ang: 0.05 }, 'empujar'), ex({ dist: 0.2, ang: 0.04 }, 'herramienta'),
+        ex({ dist: 0.02, ang: 0.05, fuerza: 0.97 }, 'empujar'), ex({ dist: 0.6, ang: 0.5 }, 'empujar'), ex({ dist: 0.3, ang: 0.85 }, 'empujar'),
+        ex({ dist: 0.1, ang: 0.35 }, 'herramienta'), ex({ dist: 0.7, borde: 0.04 }, 'centro'), ex({ dist: 0.9, borde: 0.1, ang: 0.6 }, 'centro'),
+        ex({ dist: 0.02, fuerza: 0.08 }, 'empujar'),
+        // new: it also senses attacks from the side, and goes hunting with a third of the round left
+        ex({ dist: 0.5, ataca: 0.05, tiempo: 0.3, borde: 0.7 }, 'empujar'), ex({ dist: 0.3, ataca: 0.4, tiempo: 0.3 }, 'empujar'),
+      ],
+    },
+    {
+      id: 'remolino', name: 'Remolino', style: 'rodeador', league: 2,
+      intro: 'Da vueltas hasta marearte y te agarra por el costado. Tiene la pinza más rápida.',
+      spec: { traccion: 'ruedas', herramienta: 'brazo', bateria: 'grande', sensores: ['ultra', 'lateral', 'corriente'] },
+      look: { body: '#1F4FD1', accent: '#7FE3FF', face: 'picaro', calco: 'estrella', accesorio: 'corona' },
+      examples: [
+        ex({ dist: 0.8, ang: 0.05, bat: 0.9 }, 'rodear'), ex({ dist: 0.5, ang: 0.1, bat: 0.9 }, 'rodear'), ex({ dist: 0.25, ang: 0.3, bat: 0.8 }, 'rodear'),
+        ex({ dist: 0.1, ang: 0.6, lado: 0.5, bat: 0.8 }, 'rodear'), ex({ dist: 0.04, ang: 0.5, lado: 0.8, bat: 0.8 }, 'herramienta'),
+        ex({ dist: 0.03, ang: 0.05, fuerza: 0.5, bat: 0.8 }, 'herramienta'), ex({ dist: 0.02, ang: 0.05, fuerza: 0.97, bat: 0.8 }, 'rodear'),
+        ex({ dist: 0.02, ang: 0.05, fuerza: 0.82, bat: 0.7 }, 'empujar'), ex({ dist: 0.02, ang: 0.4, fuerza: 0.6, bat: 0.7, lado: 0.8 }, 'empujar'),
+        ex({ dist: 0.0, fuerza: 0.08, ang: 0.1, bat: 0.7 }, 'esquivar'), ex({ dist: 0.1, ataca: 0.9, ang: 0.05, bat: 0.7 }, 'esquivar'),
+        ex({ dist: 0.1, ang: 0.6, lado: 0.7, ataca: 0.1, bat: 0.2 }, 'esperar'), ex({ dist: 0.5, bat: 0.12 }, 'esperar'),
+        ex({ dist: 0.3, tiempo: 0.1, bat: 0.5 }, 'empujar'), ex({ dist: 0.05, tiempo: 0.08, bat: 0.5 }, 'empujar'),
+      ],
+    },
+    {
+      id: 'titan', name: 'Titán', style: 'muralla', league: 2,
+      intro: 'Una fortaleza sobre orugas. Se planta en el centro, aguanta todo y empuja cuando puede.',
+      spec: { traccion: 'orugas', herramienta: 'pala', bateria: 'chica', sensores: ['ultra', 'linea'] },
+      look: { body: '#0F7B3F', accent: '#FFE066', face: 'visor', calco: 'numero', accesorio: 'casco' },
+      examples: [
+        ex({ dist: 0.8, borde: 0.4 }, 'centro'), ex({ dist: 0.5, borde: 0.9 }, 'esperar'), ex({ dist: 0.5, borde: 0.3 }, 'centro'),
+        ex({ dist: 0.06, ang: 0.05 }, 'herramienta'), ex({ dist: 0.01, ang: 0.05, fuerza: 0.97 }, 'empujar'),
+        ex({ dist: 0.01, fuerza: 0.08, ang: 0.4 }, 'esperar'), ex({ dist: 0.15, ang: 0.5, borde: 0.8 }, 'esperar'),
+        ex({ dist: 0.3, borde: 0.1 }, 'centro'), ex({ dist: 0.2, ang: 0.05, borde: 0.85 }, 'esperar'),
+        ex({ dist: 0.7, tiempo: 0.12, borde: 0.8 }, 'empujar'), ex({ dist: 0.3, tiempo: 0.12, borde: 0.8 }, 'empujar'),
+        ex({ dist: 0.03, tiempo: 0.12, fuerza: 0.5 }, 'empujar'),
+        // new: does not run out of battery waiting, and pushes back when it is the one ahead
+        ex({ dist: 0.5, bat: 0.12, borde: 0.8 }, 'esperar'), ex({ dist: 0.3, ataca: 0.9, borde: 0.85 }, 'esperar'), ex({ dist: 0.02, ang: 0.05, fuerza: 0.82, borde: 0.9 }, 'empujar'),
+      ],
+    },
+    {
+      id: 'matador', name: 'Matador', style: 'torero', league: 2,
+      intro: 'Te hace pasar de largo con un olé, y cuando se acaba el tiempo ya no espera más.',
+      spec: { traccion: 'ruedas', herramienta: 'paragolpes', bateria: 'grande', sensores: ['ultra', 'linea', 'lateral'] },
+      look: { body: '#E0A800', accent: '#2A2833', face: 'ciclope', calco: 'corazon', accesorio: 'corona' },
+      examples: [
+        ex({ dist: 0.8, ataca: 0.1 }, 'esperar'), ex({ dist: 0.5, ataca: 0.8 }, 'esperar'), ex({ dist: 0.28, ataca: 0.8 }, 'esperar'), ex({ dist: 0.1, ataca: 0.8 }, 'esquivar'),
+        ex({ dist: 0.22, ataca: 0.9, borde: 0.15 }, 'esquivar'), ex({ dist: 0.06, ataca: 0.05, ang: 0.08 }, 'herramienta'),
+        ex({ dist: 0.03, lado: 0.9, ang: 0.5 }, 'esquivar'), ex({ dist: 0.01, fuerza: 0.08 }, 'esquivar'),
+        ex({ dist: 0.6, ataca: 0.05, borde: 0.04 }, 'centro'), ex({ dist: 0.35, ataca: 0.05, ang: 0.1 }, 'esperar'),
+        ex({ dist: 0.05, ataca: 0.5 }, 'esquivar'), ex({ dist: 0.12, ataca: 0.6, borde: 0.2 }, 'esquivar'),
+        ex({ dist: 0.08, lado: 0.7, ang: 0.6 }, 'esquivar'), ex({ dist: 0.15, ataca: 0.4, ang: 0.5 }, 'esquivar'),
+        ex({ dist: 0.7, ataca: 0.05, tiempo: 0.12, borde: 0.7 }, 'empujar'), ex({ dist: 0.3, ataca: 0.05, tiempo: 0.12 }, 'empujar'),
+        ex({ dist: 0.04, ataca: 0.05, tiempo: 0.12 }, 'empujar'),
+        // new: starts hunting earlier, with a third of the round still left
+        ex({ dist: 0.5, ataca: 0.05, tiempo: 0.3, borde: 0.7 }, 'empujar'), ex({ dist: 0.3, ataca: 0.4, tiempo: 0.3 }, 'empujar'),
+      ],
+    },
+  ];
   /* Chispa, the first opponent: a little bullfighter. She waits near the edge, sidesteps at the last moment when
      somebody charges (a robot that only knows "Empujar" runs into thin air and loses), walks to the middle when she
      is about to fall, and only pushes when the rival is close, in front of her and NOT attacking. A robot that waits
@@ -1181,7 +1251,7 @@
     FACES, CALCOS, ACCESORIOS, NAME_MAX, validateName, validateRobot, cleanRobot, validateExamples, cleanExamples, brainEntry,
     recordDuel, recordingDuration, cleanName,
     TAU, clamp, angDiff, rngFrom, BATTERY, ROUND3_BAT, roundStartBat, batPower, actionCost, COST_WORD, RING_R, RING_MIN_R, SUDDEN_T, ringRadius, BOT_R, ROUND_TIME, BUDGET, LIMITS, PARTS, SENSORS, TRACTION,
-    FEATURES, FI, ACTIONS, ACT, TOOL_ACTION, STYLES, LAYOUTS, RIVALS, SPARRING, PROBES,
+    FEATURES, FI, ACTIONS, ACT, TOOL_ACTION, STYLES, LAYOUTS, RIVALS, RIVALS2, SPARRING, PROBES,
     actionLabel, actionDesc, actionCode, actionStyle, findPart, specStats, visibleMask, trainModel, similarity,
     sense, previewAction, makeSituation, makeLabSituation, LAB_THEMES, personality, doubtStats, tendencies, rulesTree, Match, runDuel, rivalEntry, ex,
   };

@@ -25,6 +25,11 @@
     ...RIVALS.map(rivalSticker),
     { id: 'seguro', name: 'Robot seguro', icon: 'esperar', color: '#30A46C', test: () => confidence() >= 0.6 },
     { id: 'seis', name: 'Los 6 movimientos', icon: 'star', color: '#FF8A3D', test: () => Object.keys(App.S.stats.actions).length >= 6 },
+    // Liga 2 and the stickers that reward improving and playing at home
+    ...App.LIGA2.map(rivalSticker),
+    { id: 'liga2', name: 'Liga de campeones completa', icon: 'crown', color: '#FFC53D', test: () => App.liga2Done() },
+    { id: 'pila', name: 'Ganaste con la pila de sobra', icon: 'bolt', color: '#30A46C', test: () => !!App.S.flags.pilaSobrada },
+    { id: 'cuarenta', name: '40 jugadas', text: '40', color: '#8E4EC6', test: () => App.S.stats.taught >= 40 },
   ];
 
   function art(st, size) {
