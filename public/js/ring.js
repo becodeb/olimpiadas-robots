@@ -299,6 +299,9 @@
     this.enterIntro();
     const f = (now) => {
       if (!this.running) return;
+      D.perf(now);
+      if (D.isLight() && now - (this.lastDraw || 0) < 30) { this.raf = requestAnimationFrame(f); return; }
+      this.lastDraw = now;
       this.tick(now);
       this.raf = requestAnimationFrame(f);
     };
@@ -318,6 +321,7 @@
     this.doubtSaid = [-9, -9];
   };
   Theater.prototype.spawn = function (x, y, n, power) {
+    if (D.isLight()) n = Math.ceil(n / 2);
     for (let i = 0; i < n; i++) {
       const a = Math.random() * Math.PI * 2, s = (8 + Math.random() * 30) * (power || 1);
       this.sparks.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: 0.35 + Math.random() * 0.3 });

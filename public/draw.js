@@ -9,10 +9,43 @@
   const mq = root.matchMedia ? root.matchMedia('(prefers-reduced-motion: reduce)') : null;
   const reduced = () => !!(mq && mq.matches);
 
+  /* ---------- light mode: slow computers get no line boil, half the particles and 30 fps ---------- */
+  let light = false;
+  const lightStore = (v) => { try { if (v === undefined) return root.sessionStorage.getItem('olimp-liviano'); root.sessionStorage.setItem('olimp-liviano', v); } catch (e) { return null; } return null; };
+  (function initLight() {
+    let why = '';
+    if (/[?&]liviano(=1|=|&|$)/.test((root.location && root.location.search) || '')) why = 'pedido con ?liviano';
+    else if (lightStore() === '1') why = 'decidido antes en esta sesión';
+    else if ((root.navigator && root.navigator.hardwareConcurrency || 8) <= 2) why = 'equipo con 2 núcleos o menos';
+    if (why) setLight(why);
+  })();
+  function setLight(why) {
+    if (light) return;
+    light = true;
+    lightStore('1');
+    if (root.console) console.info('[liviano] modo liviano activado (' + why + '): sin temblor de líneas, menos partículas, 30 cuadros por segundo');
+  }
+  const perfWin = { t0: 0, n: 0, last: 0 };
+  /* Call once per animation frame with the rAF timestamp: switches to light mode if frames average > 28 ms for ~2 s. */
+  function perf(now) {
+    if (light) return;
+    const dt = now - perfWin.last;
+    perfWin.last = now;
+    if (dt <= 0 || dt > 250 || document.hidden) { perfWin.t0 = 0; perfWin.n = 0; return; }
+    if (!perfWin.t0) { perfWin.t0 = now; perfWin.n = 0; return; }
+    perfWin.n++;
+    if (now - perfWin.t0 >= 2000) {
+      const avg = (now - perfWin.t0) / perfWin.n;
+      if (avg > 28) setLight('fotogramas lentos: ' + avg.toFixed(0) + ' ms de media');
+      perfWin.t0 = 0;
+      perfWin.n = 0;
+    }
+  }
+
   /* ---------- line boil ---------- */
   let boilK = 0;
   function frameNo() {
-    return reduced() ? 0 : Math.floor(performance.now() / 125);
+    return reduced() || light ? 0 : Math.floor(performance.now() / 125);
   }
   function hash(n) {
     const v = Math.sin(n * 127.1 + 311.7) * 43758.5453;
@@ -782,5 +815,5 @@
     });
   }
 
-  root.Draw = { INK, FONT_D, FONT_B, RIVAL_LOOK, drawRobot, drawRing, portrait, situation, rr, star, fit, label, register, reduced, hash, frameNo };
+  root.Draw = { INK, FONT_D, FONT_B, RIVAL_LOOK, drawRobot, drawRing, portrait, situation, rr, star, fit, label, register, reduced, hash, frameNo, isLight: () => light, perf };
 })(typeof window !== 'undefined' ? window : globalThis);
