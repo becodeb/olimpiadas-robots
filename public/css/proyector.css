@@ -120,9 +120,11 @@ body.proj h1, body.proj h2 { font-family: var(--f-display); font-weight: 400; ma
 .pj-winner b { display: block; font-family: var(--f-display); font-weight: 400; font-size: 5.4rem; line-height: 1; }
 .pj-winner .kicker { font-size: 1.8rem; }
 #pjStage { width: 100%; flex: 1; min-height: 0; }
-#pjStage .duel { gap: 0; }
+#pjStage .duel { gap: 0; height: 100%; }
+#pjStage .duel .arena-card { flex: 1; min-height: 0; max-width: none; }
+#pjStage .arena-row { flex: 1; min-height: 0; }
 #pjStage .arena-card { box-shadow: none; padding: .4rem .8rem; border-width: 4px; gap: .2rem; }
-#pjStage .arena { height: 19rem; }
+#pjStage .arena { height: 100%; min-height: 19rem; }
 #pjStage .hud-name b { font-size: 2.4rem; max-width: 14rem; }
 #pjStage .hud-side canvas { width: 3.8rem; height: 3.8rem; }
 #pjStage .pips i { width: 1.2rem; height: 1.2rem; }

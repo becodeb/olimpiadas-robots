@@ -82,7 +82,7 @@
     const { ctx, w, h } = fc;
     fx = fx || {};
     ctx.clearRect(0, 0, w, h);
-    const Rr = Math.min(w, h) * 0.44, k = Rr / C.RING_R;
+    const Rr = Math.min(w, h) * (fx.big ? 0.46 : 0.44), k = Rr / C.RING_R;
     const cx = w / 2, cy = h / 2;
     ctx.save();
     if (fx.shake > 0.3) ctx.translate((Math.random() - 0.5) * fx.shake, (Math.random() - 0.5) * fx.shake);

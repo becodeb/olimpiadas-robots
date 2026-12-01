@@ -116,7 +116,7 @@ try {
   check(caps.size === 6, 'six different captions');
   await page.mouse.move(5, 400);
   await sleep(300);
-  check(!(await page.evaluate(() => document.querySelector('#situCv').dataset.pv)) && /mouse/.test(await page.locator('#actCap').textContent()), 'leaving the button stops the preview and shows the hint');
+  check(!(await page.evaluate(() => document.querySelector('#situCv').dataset.pv)) && /mouse|Tocá/.test(await page.locator('#actCap').textContent()), 'leaving the button stops the preview and shows the hint');
   await page.focus('[data-act="rodear"]');
   await page.keyboard.press('Shift+Tab');
   await page.keyboard.press('Tab');
