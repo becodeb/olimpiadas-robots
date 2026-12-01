@@ -17,10 +17,11 @@ function secondsToEmpty(bateria) {
   return Infinity;
 }
 
-test('battery: nonstop pushing empties a small battery in ~25 s and a big one in ~50 s', () => {
+test('battery: nonstop pushing empties a small battery in ~8-9 s and a big one in ~14 s (rounds last 15 s)', () => {
   const chica = secondsToEmpty('chica'), grande = secondsToEmpty('grande');
-  assert.ok(chica > 21 && chica < 28, 'chica ' + chica);
-  assert.ok(grande > 43 && grande < 55, 'grande ' + grande);
+  assert.ok(chica > 7.5 && chica < 10, 'chica ' + chica);
+  assert.ok(grande > 12.5 && grande < 16, 'grande ' + grande);
+  assert.ok(grande > chica * 1.5, 'the big battery lasts clearly longer');
 });
 
 test('battery: idle is almost free, driving is cheap, tools take a big chunk, the charge the most', () => {
@@ -31,20 +32,20 @@ test('battery: idle is almost free, driving is cheap, tools take a big chunk, th
     for (let i = 0; i < seconds * 60 && !m.roundOver; i++) m.step(1 / 60);
     return m;
   };
-  const idle = run('esperar', 'chica', 20);
-  assert.ok(1 - idle.bots[0].bat < 0.05, 'idle 20 s costs ' + (1 - idle.bots[0].bat));
+  const idle = run('esperar', 'chica', 15);
+  assert.ok(1 - idle.bots[0].bat < 0.2, 'idle 15 s costs ' + (1 - idle.bots[0].bat));
   const drive = run('centro', 'chica', 3, 'pala', [{ x: 40, y: 0, h: Math.PI, bat: 1 }, { x: -30, y: 0, h: 0, bat: 1 }]);
   const driveCost = 1 - drive.bots[0].bat;
-  assert.ok(driveCost > 0.005 && driveCost < 0.06, 'driving 3 s costs ' + driveCost);
+  assert.ok(driveCost > 0.02 && driveCost < 0.14, 'driving 3 s costs ' + driveCost);
   const near = [{ x: -14, y: 0, h: 0, bat: 1 }, { x: 14, y: 0, h: Math.PI, bat: 1 }];
   const burst = run('herramienta', 'chica', 0.4, 'paragolpes', near);
   assert.ok(burst.events.some((e) => e.type === 'burst'));
-  assert.ok(1 - burst.bots[0].bat > 0.12, 'one embestida costs ' + (1 - burst.bots[0].bat));
+  assert.ok(1 - burst.bots[0].bat > 0.3, 'one embestida costs ' + (1 - burst.bots[0].bat));
   const lift = run('herramienta', 'chica', 1, 'pala', [{ x: -9.5, y: 0, h: 0, bat: 1 }, { x: 9.5, y: 0, h: Math.PI, bat: 1 }]);
   assert.ok(lift.events.some((e) => e.type === 'lift'));
-  assert.ok(1 - lift.bots[0].bat > 0.07 && 1 - lift.bots[0].bat < burst.bots[0].bat * 0 + 0.2);
+  assert.ok(1 - lift.bots[0].bat > 0.18 && 1 - lift.bots[0].bat < 0.4, 'a pala lift costs ' + (1 - lift.bots[0].bat));
   const big = run('herramienta', 'grande', 0.4, 'paragolpes', near);
-  assert.ok(Math.abs((1 - big.bots[0].bat) * 2 - (1 - burst.bots[0].bat)) < 0.03, 'the big battery pays half');
+  assert.ok(Math.abs((1 - big.bots[0].bat) / (1 - burst.bots[0].bat) - Core.BATTERY.cap.grande) < 0.05, 'the big battery pays 0.6 of the small one');
 });
 
 test('battery: below 20 % the robot is slow and weak, at 0 it barely moves', () => {
@@ -62,16 +63,40 @@ test('battery: below 20 % the robot is slow and weak, at 0 it barely moves', () 
   assert.ok(dead < full * 0.15, `dead ${dead.toFixed(1)}`);
 });
 
-test('battery: low and empty are announced once, and the charge carries over to the next round', () => {
+test('battery: low and empty are announced once; every round starts full except round 3, which starts at half', () => {
   const spec = SPEC('chica');
   const m = new Core.Match(forced(spec, 'empujar'), forced(spec, 'empujar'), { start: { t: -100, bots: [{ x: -10, y: 0, h: 0, bat: 1 }, { x: 10, y: 0, h: Math.PI, bat: 1 }] } });
   for (let i = 0; i < 40 * 60 && !m.roundOver; i++) m.step(1 / 60);
   assert.equal(m.events.filter((e) => e.type === 'lowbat' && e.who === 0).length, 1);
   assert.equal(m.events.filter((e) => e.type === 'nobat' && e.who === 0).length, 1);
+  // an exhausted robot does not carry its empty battery into the next round
   const m2 = new Core.Match(forced(spec, 'esperar'), forced(spec, 'esperar'));
-  m2.bat = [0.4, 0.7];
-  m2.startRound();
-  assert.deepEqual(m2.bots.map((b) => b.bat), [0.4, 0.7]);
+  assert.deepEqual(m2.bots.map((b) => b.bat), [1, 1]);
+  m2.bots[0].bat = 0.01;
+  m2.finishRound(0, 'afuera');
+  m2.nextRound();
+  assert.deepEqual(m2.bots.map((b) => b.bat), [1, 1], 'round 2 starts full');
+  m2.finishRound(1, 'afuera');
+  assert.equal(m2.over, false);
+  m2.nextRound();
+  assert.equal(m2.round, 2);
+  assert.deepEqual(m2.bots.map((b) => b.bat), [0.5, 0.5], 'round 3: ¡media pila!');
+  assert.equal(Core.roundStartBat(0), 1);
+  assert.equal(Core.roundStartBat(2), Core.ROUND3_BAT);
+});
+
+test('battery: round 3 shows in the recording (the thinking features carry the battery) and a small battery runs dry', () => {
+  const spec = SPEC('chica');
+  const m = new Core.Match(forced(spec, 'empujar'), forced(spec, 'empujar'));
+  m.finishRound(0, 'afuera');
+  m.nextRound();
+  m.finishRound(1, 'afuera');
+  m.nextRound();
+  m.step(1 / 60);
+  assert.ok(Math.abs(m.decisions[0].f[Core.FI.bat] - 0.5) < 0.01, 'first decision of round 3 sees ~50 %');
+  let t = 0;
+  while (m.bots[0].bat > 0.02 && t < 15 * 60) (m.step(1 / 60), t++);
+  assert.ok(t / 60 < 5.5, 'half of a small battery pushing nonstop is gone in ' + t / 60 + ' s');
 });
 
 test('previewAction still works with the new battery', () => {

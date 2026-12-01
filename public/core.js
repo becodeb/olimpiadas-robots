@@ -438,30 +438,37 @@
     { name: 'De espaldas', a: { x: -16, y: 0, h: Math.PI } },
   ];
   /* Battery rationing. Everything is per second (or per use) for the small battery, in fractions of a full charge;
-     the big battery has twice the capacity, so every cost is halved. Pushing against the rival in contact is a motor
-     stall: nonstop it empties a small battery in 25 s and a big one in 50 s (0.006 driving + 0.034 stalling = 0.04/s). */
+     the big battery has 1.67x the capacity, so every cost is scaled by 0.6. Every round starts with a full battery
+     (except the third one, see ROUND3_BAT), so it is tuned for a 15 s round: pushing against the rival in contact is a
+     motor stall, and nonstop it empties a small battery in ~8.5 s and a big one in ~14.2 s
+     (0.016 driving + 0.09 stalling + 0.011 idle = 0.117/s). */
   const BATTERY = {
-    cap: { chica: 1, grande: 0.5 },
-    idle: 0.0015, drive: 0.006, push: 0.034,
-    tool: { pala: 0.08, brazo: 0.09, paragolpes: 0.14 }, // one use of the tool; the charge (embestida) costs the most
-    dodge: 0.02, // one sidestep
+    cap: { chica: 1, grande: 0.6 },
+    idle: 0.011, drive: 0.016, push: 0.09,
+    tool: { pala: 0.224, brazo: 0.252, paragolpes: 0.392 }, // one use of the tool; the charge (embestida) costs the most
+    dodge: 0.025, // one sidestep (Chispa dodges every second: it has to stay cheap)
     low: 0.2, // below this the robot is clearly slow and weak
   };
+  const ROUND3_BAT = 0.5; // the third round of a duel starts with half a charge: "¡media pila!"
+  /* Charge both robots start round number `round` (0, 1, 2) with. */
+  function roundStartBat(round) {
+    return round === 2 ? ROUND3_BAT : 1;
+  }
   /* How much of its power a robot has left: ~1 when full, 0.85 at 20 %, 0.45 at 10 %, 0.05 when empty. */
   function batPower(bat) {
     return bat >= BATTERY.low ? 0.85 + (0.15 * (bat - BATTERY.low)) / (1 - BATTERY.low) : 0.05 + 0.8 * (Math.max(0, bat) / BATTERY.low);
   }
   const PUSHK = 34;
   /* How many small bolts (0-3) an action costs, from the real drain model above: what it takes out of a SMALL battery
-     in about 3 seconds of doing it (<1 %: 0, <5 %: 1, <10 %: 2, more: 3). Waiting ~0, walking 1, a sidestep 1,
-     pushing in contact 3 (0.04/s), the pala 2, the pinza 2, the embestida 3. */
+     in about 3 seconds of doing it (<4 %: 0, <14 %: 1, <30 %: 2, more: 3). Waiting ~0, walking 1, a sidestep 1,
+     pushing in contact 3 (0.117/s), the pala 2, the pinza 2, the embestida 3. */
   function actionCost(action, tool) {
     const B = BATTERY, three = {
       esperar: 3 * B.idle, centro: 3 * (B.idle + B.drive * 0.9), rodear: 3 * (B.idle + B.drive * 0.95),
       esquivar: 2 * B.dodge + 3 * B.idle, empujar: 3 * (B.idle + B.drive + B.push),
     };
     const v = action === 'herramienta' ? B.tool[tool || 'pala'] + 3 * B.idle : three[action] || 0;
-    return v < 0.01 ? 0 : v < 0.05 ? 1 : v < 0.1 ? 2 : 3;
+    return v < 0.04 ? 0 : v < 0.14 ? 1 : v < 0.3 ? 2 : 3;
   }
   const COST_WORD = ['no gasta pila', 'gasta poca pila', 'gasta bastante pila', 'gasta mucha pila'];
 
@@ -482,11 +489,12 @@
     this.round = 0;
     this.wins = [0, 0];
     this.rounds = [];
-    this.bat = [1, 1];
+    this.bat = [1, 1]; // charge each robot starts the current round with
     this.over = false;
     this.startRound();
   }
   Match.prototype.startRound = function () {
+    this.bat = [roundStartBat(this.round), roundStartBat(this.round)];
     const L = LAYOUTS[this.round % LAYOUTS.length];
     const sc = (e) => e.spawn || 1; // some rivals (Chispa) wait further out, with the edge behind them
     const pa = { x: L.a.x * sc(this.entries[0]), y: L.a.y * sc(this.entries[0]), h: L.a.h };
@@ -866,7 +874,6 @@
     this.roundOver = true;
     this.result = { winner: w, cause, t: this.t };
     if (w >= 0) this.wins[w]++;
-    this.bat = [A.bat, B.bat];
     this.rounds.push({ layout: this.layout.name, winner: w, cause, t: this.t, frames: this.frames, decisions: this.decisions, events: this.events });
     const played = this.rounds.length;
     if (this.wins[0] >= 2 || this.wins[1] >= 2 || played >= 3) {
@@ -1173,7 +1180,7 @@
   const API = {
     FACES, CALCOS, ACCESORIOS, NAME_MAX, validateName, validateRobot, cleanRobot, validateExamples, cleanExamples, brainEntry,
     recordDuel, recordingDuration, cleanName,
-    TAU, clamp, angDiff, rngFrom, BATTERY, batPower, actionCost, COST_WORD, RING_R, RING_MIN_R, SUDDEN_T, ringRadius, BOT_R, ROUND_TIME, BUDGET, LIMITS, PARTS, SENSORS, TRACTION,
+    TAU, clamp, angDiff, rngFrom, BATTERY, ROUND3_BAT, roundStartBat, batPower, actionCost, COST_WORD, RING_R, RING_MIN_R, SUDDEN_T, ringRadius, BOT_R, ROUND_TIME, BUDGET, LIMITS, PARTS, SENSORS, TRACTION,
     FEATURES, FI, ACTIONS, ACT, TOOL_ACTION, STYLES, LAYOUTS, RIVALS, SPARRING, PROBES,
     actionLabel, actionDesc, actionCode, actionStyle, findPart, specStats, visibleMask, trainModel, similarity,
     sense, previewAction, makeSituation, makeLabSituation, LAB_THEMES, personality, doubtStats, tendencies, rulesTree, Match, runDuel, rivalEntry, ex,
