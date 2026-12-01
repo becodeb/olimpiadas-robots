@@ -40,12 +40,13 @@ Delegated direct (server + projector + student app). TDD off; RDD off.
 Queued after `acciones-claras` (same files: proyector.js, copa.js).
 
 ## Tasks
-- [ ] H1 Server schedule + Copa time budget + tests
-- [ ] H2 Teacher panel timeline/recommendation/editor + auto awards
-- [ ] H3 Demo mode in the student app
-- [ ] H4 Chispa as a beatable-but-tricky sparring + correction only after losses
-- [ ] H6 Battery that must be rationed + visible in the ring + rival rebalance
-- [ ] H5 Deploy and live check
+- [x] H1 Server schedule + Copa time budget + tests
+- [x] H2 Teacher panel timeline/recommendation/editor + auto awards
+- [x] H3 Demo mode in the student app
+- [x] H4 Chispa as a beatable-but-tricky sparring + correction only after losses
+- [x] H6 Battery that must be rationed + visible in the ring + rival rebalance
+- [x] H5 Deploy and live check
 
 ## Progress
 - 2026-12-01: document created; waiting for the acciones-claras writer to finish.
+- 2026-12-01: done — 20c22e5, 0f00170, a4e8e79, 0c6f644, 619b244, 5211626, c78f05e (+ parent fix: yellow caption color); npm test 57/57, e2e-solo 43 ok (parent re-run), e2e-clase 49 ok, e2e-horario 11 ok (writer). Rounds ending on the clock: 71% → 57% (still the most common outcome). Deployed.
