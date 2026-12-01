@@ -46,12 +46,11 @@ test('previewAction: waiting rival stays, "esperar" stays put', () => {
   assert.ok(Math.hypot(end.rv.x - w[0].rv.x, end.rv.y - w[0].rv.y) < 2);
 });
 
-/* Intentionally re-baselined with the rationed battery (core: BATTERY, batPower) and the impatient machine rivals
-   (they use the "tiempo" feature to stop waiting in the last seconds). Before: 20 of 28 rounds ended on the clock.
-   Now: 17 of 30. Each rival still loses to at least one other style (Tornado to Tita, Rulo to Olé and Tornado,
-   Tita to Rulo, Olé to Tita). The preview itself is not affected by this table. */
+/* Intentionally re-baselined for 15 s rounds with a shrinking ring (sudden death in the last 7 s, 50 -> 32 cm).
+   Before: 17 of 30 rounds ended on the clock (57 %). Now: 5 of 26 (19 %). Each rival still loses to at least one
+   other style (Tornado to Tita, Rulo to Tornado, Tita to Rulo, Olé to Tornado). The preview is not affected. */
 test('runDuel results for the 12 rival pairings (re-baselined for the rationed battery)', () => {
-  const baseline = [['tornado', 'rulo', -1, [1, 1]], ['tornado', 'tita', 1, [0, 2]], ['tornado', 'ole', 0, [2, 0]], ['rulo', 'tornado', 1, [0, 2]], ['rulo', 'tita', 1, [1, 2]], ['rulo', 'ole', 1, [1, 2]], ['tita', 'tornado', 0, [2, 0]], ['tita', 'rulo', 1, [0, 2]], ['tita', 'ole', 0, [2, 0]], ['ole', 'tornado', -1, [1, 1]], ['ole', 'rulo', 0, [2, 0]], ['ole', 'tita', 1, [0, 2]]];
+  const baseline = [['tornado', 'rulo', 0, [2, 1]], ['tornado', 'tita', 1, [0, 2]], ['tornado', 'ole', 0, [2, 0]], ['rulo', 'tornado', 1, [0, 2]], ['rulo', 'tita', 1, [0, 2]], ['rulo', 'ole', 0, [2, 0]], ['tita', 'tornado', 0, [2, 0]], ['tita', 'rulo', 1, [0, 2]], ['tita', 'ole', 0, [2, 0]], ['ole', 'tornado', 1, [0, 2]], ['ole', 'rulo', 1, [0, 2]], ['ole', 'tita', 1, [0, 2]]];
   const got = [];
   let clock = 0, rounds = 0;
   for (const a of Core.RIVALS) for (const b of Core.RIVALS) {
@@ -61,5 +60,5 @@ test('runDuel results for the 12 rival pairings (re-baselined for the rationed b
     m.rounds.forEach((r) => { rounds++; if (r.cause === 'tiempo') clock++; });
   }
   assert.deepEqual(got, baseline);
-  assert.ok(clock / rounds < 0.6, `rounds decided on the clock: ${clock}/${rounds}`);
+  assert.ok(clock / rounds < 0.25, `rounds decided on the clock: ${clock}/${rounds}`);
 });

@@ -592,14 +592,23 @@
       ctx.strokeStyle = `rgba(229,72,77,${o.danger})`;
       ctx.stroke();
     }
+    // sudden death: the edge moves inwards, the lost ring turns to a red warning band
+    const edge = o.edge === undefined ? 1 : Math.max(0.3, Math.min(1, o.edge));
+    if (edge < 0.999) {
+      ctx.beginPath();
+      ctx.arc(cx, cy, R * 0.98, 0, Math.PI * 2);
+      ctx.arc(cx, cy, R * 0.94 * edge, 0, Math.PI * 2, true);
+      ctx.fillStyle = 'rgba(229,72,77,0.38)';
+      ctx.fill('evenodd');
+    }
     // white border line, drawn twice with boil
     ctx.strokeStyle = '#FFFFFF';
     ctx.lineWidth = Math.max(3, R * 0.045);
-    wobblePath(ctx, cx, cy, R * 0.94, 0.012, 2.1, 90);
+    wobblePath(ctx, cx, cy, R * 0.94 * edge, 0.012, 2.1, 90);
     ctx.stroke();
     ctx.globalAlpha = 0.5;
     ctx.lineWidth = Math.max(1.5, R * 0.02);
-    wobblePath(ctx, cx, cy, R * 0.94, 0.012, 2.1, 90, f * 0.9);
+    wobblePath(ctx, cx, cy, R * 0.94 * edge, 0.012, 2.1, 90, f * 0.9);
     ctx.stroke();
     ctx.globalAlpha = 1;
     if (!o.noLines) {

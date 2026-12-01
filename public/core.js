@@ -22,7 +22,16 @@
 
   const RING_R = 50; // cm
   const BOT_R = 9; // cm (collision radius)
-  const ROUND_TIME = 25; // s
+  const ROUND_TIME = 15; // s
+  const SUDDEN_T = 7; // s: the ring shrinks during the last SUDDEN_T seconds of a round
+  const RING_MIN_R = 32; // cm
+  /* Deterministic ring radius at round time t: full size, then a smooth shrink in the last SUDDEN_T seconds. */
+  function ringRadius(t) {
+    const k = (t - (ROUND_TIME - SUDDEN_T)) / SUDDEN_T;
+    if (!(k > 0)) return RING_R;
+    const e = Math.min(1, k);
+    return RING_R - (RING_R - RING_MIN_R) * e * e * (3 - 2 * e);
+  }
   const DECIDE_EVERY = 0.3; // s
   const BUDGET = 25;
   const LIMITS = { weight: 800, pins: 5 };
@@ -225,7 +234,7 @@
     const ang = Math.abs(angDiff(toR, me.h)) / Math.PI;
     const closing = -((rv.vx || 0) * dx + (rv.vy || 0) * dy) / cd;
     const ataca = clamp(closing / 30, 0, 1);
-    const borde = clamp((RING_R - Math.hypot(me.x, me.y)) / 50, 0, 1);
+    const borde = clamp(((st.ringR || RING_R) - Math.hypot(me.x, me.y)) / 50, 0, 1);
     const deg = ang * 180;
     const lado = gap < 26 && deg > 40 && deg < 140 ? 0.3 + 0.7 * clamp(1 - gap / 26, 0, 1) : 0;
     return [clamp(gap / 100, 0, 1), ang, ataca, borde, lado, st.fuerza, st.bat, clamp(st.timeLeft / ROUND_TIME, 0, 1)];
@@ -467,9 +476,13 @@
       this.emit('nobat', i);
     }
   };
+  /* Current ring radius (previews and lab situations use the full ring). */
+  Match.prototype.R = function () {
+    return this.opts.fullRing ? RING_R : ringRadius(this.t);
+  };
   Match.prototype.decide = function (i) {
     const b = this.bots[i], o = this.bots[1 - i];
-    const f = sense(b, o, { fuerza: b.fuerza, bat: b.bat, timeLeft: ROUND_TIME - this.t });
+    const f = sense(b, o, { fuerza: b.fuerza, bat: b.bat, timeLeft: ROUND_TIME - this.t, ringR: this.R() });
     const p = b.model.predict(f);
     const action = p.action || 'esperar';
     const prev = b.action;
@@ -516,7 +529,7 @@
         } else {
           const ang = o.h + b.orbitDir * 1.9;
           let px = o.x + Math.cos(ang) * 30, py = o.y + Math.sin(ang) * 30;
-          const pr = Math.hypot(px, py), lim = RING_R - 13;
+          const pr = Math.hypot(px, py), lim = this.R() - 13;
           if (pr > lim) {
             px *= lim / pr;
             py *= lim / pr;
@@ -754,11 +767,12 @@
       b.y += b.vy * dt;
       const r = Math.hypot(b.x, b.y);
       const outV = (b.vx * b.x + b.vy * b.y) / (r || 1);
-      if (r > RING_R - 7 && outV > 6 && this.t - b.edgeWarn > 2.5) {
+      const RR = this.R();
+      if (r > RR - 7 && outV > 6 && this.t - b.edgeWarn > 2.5) {
         b.edgeWarn = this.t;
         this.emit('edge', i);
       }
-      if (r > RING_R) {
+      if (r > RR) {
         b.out = true;
         const o = bots[1 - i];
         const pushed = this.t - b.lastPushedBy < 0.8 || (this.contactT && this.t - this.contactT < 0.8 && contact);
@@ -826,6 +840,7 @@
     const t0 = clamp(ROUND_TIME - timeLeft, 0, ROUND_TIME - dur - 0.2);
     const me = situation.me, rv = situation.rv;
     const m = new Match(forcedEntry(action, robot, 'preview'), forcedEntry(rvAction, PREVIEW_RIVAL, 'rival'), {
+      fullRing: true,
       start: {
         t: t0,
         bots: [
@@ -1100,7 +1115,7 @@
   const API = {
     FACES, CALCOS, ACCESORIOS, NAME_MAX, validateName, validateRobot, cleanRobot, validateExamples, cleanExamples, brainEntry,
     recordDuel, recordingDuration, cleanName,
-    TAU, clamp, angDiff, rngFrom, BATTERY, batPower, actionCost, COST_WORD, RING_R, BOT_R, ROUND_TIME, BUDGET, LIMITS, PARTS, SENSORS, TRACTION,
+    TAU, clamp, angDiff, rngFrom, BATTERY, batPower, actionCost, COST_WORD, RING_R, RING_MIN_R, SUDDEN_T, ringRadius, BOT_R, ROUND_TIME, BUDGET, LIMITS, PARTS, SENSORS, TRACTION,
     FEATURES, FI, ACTIONS, ACT, TOOL_ACTION, STYLES, LAYOUTS, RIVALS, SPARRING, PROBES,
     actionLabel, actionDesc, actionCode, actionStyle, findPart, specStats, visibleMask, trainModel, similarity,
     sense, previewAction, makeSituation, personality, doubtStats, tendencies, rulesTree, Match, runDuel, rivalEntry, ex,

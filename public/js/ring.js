@@ -87,11 +87,12 @@
     ctx.save();
     if (fx.shake > 0.3) ctx.translate((Math.random() - 0.5) * fx.shake, (Math.random() - 0.5) * fx.shake);
     let danger = 0;
+    const RC = C.ringRadius(fx.t || 0);
     bots.forEach((b) => {
       const r = Math.hypot(b.x, b.y);
-      if (r > C.RING_R - 8 && !b.fallT) danger = Math.max(danger, Math.min(0.7, ((r - (C.RING_R - 8)) / 8) * 0.7));
+      if (r > RC - 8 && !b.fallT) danger = Math.max(danger, Math.min(0.7, ((r - (RC - 8)) / 8) * 0.7));
     });
-    D.drawRing(ctx, cx, cy, Rr, { danger });
+    D.drawRing(ctx, cx, cy, Rr, { danger, edge: RC / C.RING_R });
     bots.forEach((b) => {
       const fall = Math.min(1, (b.fallT || 0) / 0.9);
       D.drawRobot(ctx, b.look, cx + b.x * k, cy + b.y * k, b.h + fall * 2.4, k * 0.9, {
@@ -174,6 +175,25 @@
       ctx.fillText(nt, x, ny + nh / 2 + 1);
     });
     ctx.restore();
+    if (fx.shrinkNote > 0 && !fx.banner) {
+      const sf = Math.max(20, Math.min(46, w * 0.05));
+      ctx.save();
+      ctx.font = `${sf}px ${D.FONT_D}`;
+      const txt = '¡El ring se achica!', tw = ctx.measureText(txt).width + sf, th = sf * 1.4;
+      ctx.translate(w / 2, Math.max(th, h * 0.07));
+      ctx.rotate(-0.03);
+      D.rr(ctx, -tw / 2, -th / 2, tw, th, th * 0.35);
+      ctx.fillStyle = '#E5484D';
+      ctx.fill();
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = D.INK;
+      ctx.stroke();
+      ctx.fillStyle = '#FFFFFF';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(txt, 0, 2);
+      ctx.restore();
+    }
     if (fx.banner) {
       const bf = Math.max(34, Math.min(80, w * 0.09));
       ctx.save();
@@ -305,6 +325,10 @@
   };
   Theater.prototype.fireEvents = function () {
     const r = this.round(), calm = D.reduced();
+    if (this.rt >= C.ROUND_TIME - C.SUDDEN_T && this.suddenRound !== this.ri && this.phase === 'play') {
+      this.suddenRound = this.ri;
+      if (!(this.o.clock && this.rt - (C.ROUND_TIME - C.SUDDEN_T) > 1)) this.say('¡El ring se achica!', true);
+    }
     while (this.evIdx < r.events.length && r.events[this.evIdx].t <= this.rt) {
       const e = r.events[this.evIdx++];
       this.seed++;
@@ -483,7 +507,8 @@
     else if (this.phase === 'outro') {
       banner = { text: r.winner < 0 ? 'Ronda empatada' : `¡Ronda para ${this.rec.names[r.winner]}!`, sub: r.cause === 'tiempo' ? 'Se acabó el tiempo' : '' };
     }
-    drawArena(this.cv, botsAt(this.rec, r, this.rt, this.me), { shake: this.shake, sparks: this.sparks, banner, big: this.o.big });
+    const sd = this.phase === 'play' && this.rt >= C.ROUND_TIME - C.SUDDEN_T && this.rt < C.ROUND_TIME - C.SUDDEN_T + 2.2 ? 1 : 0;
+    drawArena(this.cv, botsAt(this.rec, r, this.rt, this.me), { shake: this.shake, sparks: this.sparks, banner, big: this.o.big, t: this.rt, shrinkNote: sd });
   };
   Theater.prototype.winsSoFar = function () {
     const w = [0, 0];
@@ -768,7 +793,7 @@
   }
   function drawRep() {
     const rep = R.rep, r = rep.rec.rounds[rep.round];
-    drawArena($('#repCv'), botsAt(rep.rec, r, rep.t, rep.me), {});
+    drawArena($('#repCv'), botsAt(rep.rec, r, rep.t, rep.me), { t: rep.t, shrinkNote: rep.t >= C.ROUND_TIME - C.SUDDEN_T && rep.t < C.ROUND_TIME - C.SUDDEN_T + 2.2 ? 1 : 0 });
   }
   function moveHead() {
     const rep = R.rep, T = rep.rec.rounds[rep.round].t || C.ROUND_TIME, hd = $('#tlHead');

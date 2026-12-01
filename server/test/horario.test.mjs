@@ -216,7 +216,7 @@ test('Copa time budget: started late, everything ends 30 s before the awards', a
   setT('13:23');
   tick();
   assert.equal(await phase(), 'aviso');
-  setT('13:34'); // 3.5 minutes to the cutoff: not enough for the comfortable layout
+  setT('13:36'); // 1.5 minutes to the cutoff: not enough for the comfortable layout
   tick();
   await new Promise((r) => setTimeout(r, 80));
   assert.equal(await phase(), 'torneo');
@@ -253,7 +253,7 @@ test('Copa time budget: no time at all for the Copa -> it is skipped by the time
   t.after(s.close);
   await join(s, [TORNADO, RULO]);
   await s.api('PUT', `/api/clases/${s.code}/horario`, { teacherKey: s.teacherKey, body: { times: { torneo: '13:37', premios: '13:38' } } });
-  setT('13:37');
+  setT('13:37:50');
   tick();
   await new Promise((r) => setTimeout(r, 30));
   assert.notEqual(await phase(), 'torneo');

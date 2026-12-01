@@ -5,7 +5,7 @@ import { Core } from './helpers.mjs';
 const SPEC = (bateria, herramienta = 'pala') => ({ traccion: 'ruedas', herramienta, bateria, sensores: ['ultra', 'linea'] });
 const forced = (spec, action) => ({ spec, name: 'x', look: spec, model: { predict: () => ({ action, conf: 1, neighbors: [], votes: {} }) } });
 
-/* Two equal robots pushing head to head, started at t = -100 so the 25 s round clock does not end the test.
+/* Two equal robots pushing head to head, started at t = -100 so the 15 s round clock does not end the test.
    Returns the second at which robot 0 is empty. */
 function secondsToEmpty(bateria) {
   const spec = SPEC(bateria);

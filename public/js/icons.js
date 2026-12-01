@@ -81,7 +81,7 @@
       const a = -Math.PI / 2 + v * Math.PI * 2, x = c + r * Math.cos(a), y = c + r * Math.sin(a);
       slice = `<path d="M${c} ${c}L${c} ${c - r}A${r} ${r} 0 ${v > 0.5 ? 1 : 0} 1 ${x.toFixed(2)} ${y.toFixed(2)}Z" fill="#7FB6FF" stroke="none"/>`;
     }
-    return `<svg class="ico big-pie" width="${s}" height="${s}" viewBox="0 0 30 30" fill="none" stroke="#2A2833" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Quedan ${Math.round(v * 25)} segundos"><circle cx="${c}" cy="${c}" r="${r + 0.4}" fill="#fff"/>${slice}<circle cx="${c}" cy="${c}" r="${r + 0.4}"/><path d="M15 1.2v2.4"/></svg>`;
+    return `<svg class="ico big-pie" width="${s}" height="${s}" viewBox="0 0 30 30" fill="none" stroke="#2A2833" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Quedan ${Math.round(v * (window.Core ? window.Core.ROUND_TIME : 15))} segundos"><circle cx="${c}" cy="${c}" r="${r + 0.4}" fill="#fff"/>${slice}<circle cx="${c}" cy="${c}" r="${r + 0.4}"/><path d="M15 1.2v2.4"/></svg>`;
   }
   /* Action icon: the tool slot shows the real tool. */
   function act(id, tool, size, cls) {
