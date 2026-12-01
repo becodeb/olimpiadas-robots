@@ -702,7 +702,7 @@ export function createServer(opts = {}) {
         if (b) myBets[m.id] = { pick: b.pick, amount: b.amount, delta: m.settled ? (m.results[p.id] ?? 0) : null };
       }
     }
-    return { points: p.points, myBets, myVote: p.voteTo, homeCode: p.homeCode, notifications: p.notifications.slice(-MAX_NOTIFICATIONS).reverse() };
+    return { points: p.points, myBets, myVote: p.voteTo, homeCode: p.homeCode, progress: p.progress || null, updatedAt: p.updatedAt, notifications: p.notifications.slice(-MAX_NOTIFICATIONS).reverse() };
   });
 
   route('DELETE', '/api/clases/:code/jugadores/:id', ({ params, req }) => {

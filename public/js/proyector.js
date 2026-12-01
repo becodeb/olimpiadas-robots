@@ -7,13 +7,13 @@
   const { $, $$, esc } = App;
   const KEY_STORE = 'olimp-teacher-key';
   const ORDER = ['llegada', 'entrenar', 'desafios', 'aviso', 'torneo', 'premios'];
-  const LABEL = { llegada: 'Llegada', entrenar: 'Entrenar', desafios: 'Desafíos', aviso: 'Últimos 5 min', torneo: 'Copa', premios: 'Premios' };
+  const LABEL = { llegada: 'Llegada', entrenar: 'Entrenar', desafios: 'Desafíos', aviso: 'Últimos 5 min', torneo: 'Copa', premios: 'Premios', libre: 'Modo libre' };
   const NEXT_BTN = { llegada: 'Empezar a entrenar', entrenar: 'Empezar los desafíos', desafios: 'Avisar: últimos 5 minutos', aviso: '¡Empezar la Copa!', torneo: 'Ir a los premios', premios: '' };
   const LONG = { llegada: 'Llegada', entrenar: 'Entrenar', desafios: 'Desafíos', aviso: 'Últimos 5 minutos', torneo: 'la Copa', premios: 'los Premios' };
 
   const P = {
     code: null, key: null, phase: null, avisoEndsAt: null, players: new Map(), feed: [], duels: [], classExamples: 0,
-    torneo: null, awards: null, offset: 0, view: null, revealed: 0, theater: null, theaterId: null, recs: new Map(), starting: false,
+    torneo: null, awards: null, libre: false, offset: 0, view: null, revealed: 0, theater: null, theaterId: null, recs: new Map(), starting: false,
     es: null, backoff: 1000, building: false, seenIds: new Set(), clockSynced: false,
   };
   const nowS = () => Date.now() + P.offset;
@@ -86,6 +86,7 @@
     P.awards = st.awards || null;
     soft(st.serverNow);
     setPhase(st.phase, st.avisoEndsAt);
+    P.libre = !!st.libre;
     if (st.torneo && !P.torneo && (st.phase === 'torneo' || st.phase === 'premios')) fetchTorneo();
   }
   async function loadState() {
@@ -100,6 +101,8 @@
     const prev = P.phase;
     P.phase = phase;
     P.avisoEndsAt = ends || null;
+    if (phase === 'libre') P.libre = true;
+    else if (phase !== 'premios' && phase !== 'torneo') P.libre = false;
     if (prev === phase) return;
     if (phase === 'premios') { P.revealed = 0; if (prev) loadAwardsSoon(); }
     if (phase === 'torneo') { P.torneo = null; fetchTorneo(); }
@@ -237,7 +240,7 @@
     if (raf) return;
     raf = requestAnimationFrame(() => { raf = 0; draw(); drawStrip(); });
   }
-  const viewOf = () => (P.phase === 'llegada' || P.phase === 'entrenar' ? 'lobby' : P.phase === 'desafios' || P.phase === 'aviso' ? 'play' : P.phase === 'torneo' ? 'cup' : P.phase === 'premios' ? 'awards' : 'none');
+  const viewOf = () => (P.phase === 'llegada' || P.phase === 'entrenar' ? 'lobby' : P.phase === 'desafios' || P.phase === 'aviso' || P.phase === 'libre' ? 'play' : P.phase === 'torneo' ? 'cup' : P.phase === 'premios' ? 'awards' : 'none');
   function draw() {
     const stage = $('#stage');
     const v = viewOf();
@@ -291,6 +294,7 @@
     }
     const head = P.phase === 'aviso'
       ? `<div class="pj-count"><span>Quedan</span><b id="pjCd" class="num"></b><span>para entrenar</span></div>`
+      : P.phase === 'libre' ? `<h1>${I.svg('ring', 80)} Modo libre <small>se juega en casa</small></h1>`
       : `<h1>${I.svg('ring', 80)} ¡Desafiá a tus compañeros!</h1>`;
     if (P.sig.head !== head) $('#pjHead').innerHTML = P.sig.head = head;
     const top = sorted().filter((p) => p.nEx > 0 || p.wins + p.losses + p.draws > 0).sort((a, b) => b.rating - a.rating || b.wins - a.wins || a.robot.name.localeCompare(b.robot.name, 'es')).slice(0, 10);
@@ -478,7 +482,7 @@
   }
 
   /* ---------- teacher strip ---------- */
-  let confirmFor = null;
+  let confirmFor = null, confirmTo = null;
   async function goPhase(phase) {
     const r = await api('POST', cls('/fase'), { phase }, true);
     if (!r.ok) flash((r.json && r.json.error) || 'No se pudo cambiar la fase.');
@@ -492,22 +496,25 @@
     const strip = $('#strip');
     const i = ORDER.indexOf(P.phase);
     if (confirmFor) {
-      const text = confirmFor === 'nueva' ? '¿Empezar una clase nueva? Se guarda esta y arranca vacía.' : confirmFor === 'torneo' ? '¿Empezar la Copa? Los robots quedan congelados.' : '';
+      const text = confirmFor === 'nueva' ? '¿Empezar una clase nueva? Se guarda esta y arranca vacía.' : confirmFor === 'torneo' ? '¿Empezar la Copa? Los robots quedan congelados.' : confirmFor === 'horario' ? '¿Volver al horario? No se borra nada: los robots, las jugadas y los premios quedan guardados.' : '';
       strip.innerHTML = `<div class="ask"><span>${text}</span><button class="btn small go" data-yes>Sí</button><button class="btn small" data-no>No</button></div>`;
       return;
     }
-    const next = ORDER[i + 1];
+    const free = P.phase === 'libre';
+    const next = free ? null : ORDER[i + 1];
     const auto = !S.view || S.view.auto;
-    const loud = !auto && next && !P.building; // the teacher is expected to press something: ONE loud yellow button
+    const loud = !free && !auto && next && !P.building; // the teacher is expected to press something: ONE loud yellow button
     strip.innerHTML = `<div class="st-row st-say"><p class="st-status" id="stStatus">${statusLine()}</p>
-        <button class="sw ${auto ? 'on' : ''}" id="pjAuto" role="switch" aria-checked="${auto}" aria-label="Automático"><i class="knob"></i><b>${auto ? 'Automático: sí' : 'Automático: no'}</b></button>
+        ${free ? '' : `<button class="sw ${auto ? 'on' : ''}" id="pjAuto" role="switch" aria-checked="${auto}" aria-label="Automático"><i class="knob"></i><b>${auto ? 'Automático: sí' : 'Automático: no'}</b></button>`}
+        ${free ? `<button class="btn go" id="pjCupHand" ${P.building ? 'disabled' : ''}>${I.svg('trophy', 22)} Empezar una Copa</button><button class="btn" id="pjBackSched" ${P.building ? 'disabled' : ''}>Volver al horario</button>` : ''}
         ${next ? `<button class="btn ${loud ? 'go big wiggle' : ''}" id="pjNext" ${P.building ? 'disabled' : ''}>${loud ? NEXT_BTN[P.phase] : 'Pasar ahora: ' + LABEL[next]} ${I.svg('back', 18, 'flip')}</button>` : ''}
         ${P.phase === 'premios' && P.awards && P.revealed < awardList().length ? `<button class="btn go" id="pjAw">Siguiente premio</button>` : ''}</div>
-      <div class="st-row st-ctl"><div class="chips" role="group" aria-label="Fases">${ORDER.map((p, k) => `<button class="pchip ${p === P.phase ? 'on' : k < i ? 'past' : ''}" data-ph="${p}" ${P.building ? 'disabled' : ''}>${LABEL[p]}</button>`).join('')}</div>
+      <div class="st-row st-ctl"><div class="chips" role="group" aria-label="Fases">${[...ORDER, 'libre'].map((p, k) => `<button class="pchip ${p === P.phase ? 'on' : k < i ? 'past' : ''}" data-ph="${p}" ${P.building ? 'disabled' : ''}>${LABEL[p]}</button>`).join('')}</div>
       <div class="acts">
         <button class="btn small ghost ${S.view && !S.view.auto ? 'warn' : ''}" id="pjSched">${I.svg('clock', 20)} Horario</button>
         <button class="btn small ghost" id="pjHelp">${I.svg('bulb', 20)} ¿Qué hago?</button>
         <button class="btn small ghost" id="pjRobotsBtn">${I.svg('people', 20)} Robots <b class="num">${P.players.size}</b></button>
+        <button class="btn small ghost" id="pjCodes">${I.svg('key', 20)} Códigos para casa</button>
         <a class="btn small ghost" id="pjDemo" href="/?muestra" target="_blank" rel="noopener">${I.svg('taller', 20)} Hacer una muestra</a>
         <button class="btn small ghost" id="pjNew">Clase nueva</button>
         <button class="btn small ghost" id="pjSnd">${I.svg(App.S.sound ? 'soundon' : 'soundoff', 20)} Sonido ${App.S.sound ? 'sí' : 'no'}</button>
@@ -517,7 +524,9 @@
   /* One line that always says what happens next and when (or what to press). */
   function statusLine() {
     const v = S.view, i = ORDER.indexOf(P.phase), next = ORDER[i + 1];
+    if (P.phase === 'libre') return 'Modo libre: se juega en casa, sin horarios. Los desafíos, los votos y el ranking están siempre abiertos.';
     if (P.phase === 'torneo') return 'La Copa está en juego. Cuando termina la final salen los premios solos.';
+    if (P.libre && P.phase === 'premios') return 'Terminó la Copa. Después de los premios vuelve el modo libre solo.';
     if (!next) return 'La clase terminó. Los premios salen solos; no hace falta tocar nada.';
     const nx = v && v.steps.find((x) => x.at && hmToMin(x.at) > baNow() && ORDER.indexOf(x.id) > i);
     if (v && !v.auto) return `Automático apagado: la clase espera. Cuando quieras, tocá «${NEXT_BTN[P.phase]}».`;
@@ -545,8 +554,12 @@
     App.Snd.click();
     if (b.dataset.ph) {
       if (b.dataset.ph === 'torneo' && P.phase !== 'torneo') { confirmFor = 'torneo'; return drawStrip(); }
+      if (P.libre && b.dataset.ph !== 'libre' && b.dataset.ph !== 'torneo') { confirmFor = 'horario'; confirmTo = b.dataset.ph; return drawStrip(); }
       return goPhase(b.dataset.ph);
     }
+    if (b.id === 'pjCupHand') { confirmFor = 'torneo'; return drawStrip(); }
+    if (b.id === 'pjBackSched') { confirmFor = 'horario'; confirmTo = 'llegada'; return drawStrip(); }
+    if (b.id === 'pjCodes') return toggleCodes();
     if (b.id === 'pjNext') {
       const next = ORDER[ORDER.indexOf(P.phase) + 1];
       if (next === 'torneo') { confirmFor = 'torneo'; return drawStrip(); }
@@ -567,6 +580,7 @@
       P.building = true;
       drawStrip();
       if (what === 'torneo') await goPhase('torneo');
+      else if (what === 'horario') await goPhase(confirmTo || 'llegada');
       else if (what === 'nueva') {
         const r = await api('POST', '/api/clase/nueva', {}, true);
         if (!r.ok) flash((r.json && r.json.error) || 'No se pudo.');
@@ -610,6 +624,37 @@
     }
   });
   setInterval(() => { if (!$('#drawer').hidden && !document.activeElement.closest('#drawer')) drawDrawer(); }, 3000);
+
+  /* ---------- home codes: who plays at home with which code ---------- */
+  const codesState = { list: [], err: '' };
+  async function loadCodes() {
+    const r = await api('GET', cls('/codigos'), undefined, true);
+    if (r.ok) { codesState.list = r.json; codesState.err = ''; } else codesState.err = (r.json && r.json.error) || 'No se pudieron traer los códigos.';
+    drawCodes();
+  }
+  function toggleCodes() {
+    const d = $('#codes');
+    d.hidden = !d.hidden;
+    if (!d.hidden) { drawCodes(); loadCodes(); }
+  }
+  function drawCodes() {
+    const d = $('#codes');
+    if (d.hidden) return;
+    const list = codesState.list;
+    d.innerHTML = `<div class="dr-head"><h2>${I.svg('key', 34)} Códigos para casa</h2><button class="btn small ghost" id="cdClose" aria-label="Cerrar">${I.svg('x', 22)}</button></div>
+      <p class="dr-note">Cada robot tiene su código. Con él, el chico vuelve a su robot desde cualquier compu: abre la página y toca «Ya tengo un robot».</p>
+      <div class="cd-bar"><button class="btn go" id="cdCopy" ${list.length ? '' : 'disabled'}>Copiar todos</button><span class="cd-n">${list.length} robots</span></div>
+      ${codesState.err ? `<p class="bad">${esc(codesState.err)}</p>` : ''}
+      <ul class="cd-list">${list.map((p) => `<li><canvas data-pl="${p.id}" aria-hidden="true"></canvas><span class="nm">${esc(p.name)}</span><b class="cd-code">${esc(p.homeCode)}</b></li>`).join('') || '<li class="muted">Todavía no entró nadie.</li>'}</ul>`;
+    $$('#codes canvas').forEach((cv) => { const p = P.players.get(cv.dataset.pl); if (p) D.portrait(cv, p.robot, { fit: 27 }); });
+    $('#cdClose').addEventListener('click', toggleCodes);
+    const cp = $('#cdCopy');
+    if (cp) cp.addEventListener('click', async () => {
+      const text = list.map((p) => `${p.name}: ${p.homeCode}`).join('\n');
+      try { await navigator.clipboard.writeText(text); flash('Copiados: pegalos donde quieras'); } catch (e) { flash('No se pudo copiar'); }
+    });
+  }
+  setInterval(() => { if (!$('#codes').hidden) loadCodes(); }, 15000);
 
   /* ---------- schedule guide: the class timeline, the recommendation and the time editor ---------- */
   const S = { view: null, open: false, draft: null, err: '', timer: 0 };

@@ -167,3 +167,49 @@ button.side:hover { transform: rotate(-.8deg); }
   .cfigu .figu-foot { flex-direction: column; align-items: stretch; gap: 8px; }
   .cfigu .heart { align-self: flex-end; margin-top: -48px; }
 }
+
+/* ---------- home play: code chip, restore, "Mientras no estabas", free mode ---------- */
+.icon-btn.code-btn { width: auto; height: 42px; display: inline-flex; gap: 6px; padding: 0 12px 0 9px; font-family: var(--f-display); font-size: 21px; line-height: 1; white-space: nowrap; background: #E6F6FF; }
+.icon-btn.code-btn[hidden] { display: none; }
+.home-code { align-self: center; font-family: var(--f-display); font-size: 74px; line-height: 1; letter-spacing: .06em; background: #FFE866; border: var(--line); border-radius: 8px 24px 10px 22px / 22px 10px 24px 8px; box-shadow: 4px 4px 0 var(--ink); padding: 10px 24px 6px; transform: rotate(-1.2deg); user-select: all; }
+.home-help { font-size: 21px; margin: 4px 0 0; text-align: center; }
+.code-in { width: 100%; box-sizing: border-box; border: var(--line); border-radius: var(--blob-c); padding: 6px 14px 2px; font-family: var(--f-display); font-size: 52px; letter-spacing: .08em; text-align: center; text-transform: uppercase; background: #fff; }
+.code-in::placeholder { color: #BDB69C; }
+.code-err { margin: 6px 0 0; background: #FFB4A8; border: 2.5px solid var(--ink); border-radius: 12px; padding: 4px 12px; font-size: 20px; text-align: center; }
+.code-err[hidden] { display: none; }
+#codeForm { display: flex; flex-direction: column; gap: 10px; }
+.away { display: flex; flex-direction: column; gap: 10px; }
+.away .modal-t { display: flex; align-items: center; gap: 8px; }
+.away-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.away-list li { display: flex; align-items: center; gap: 10px; border: 2.5px solid var(--ink); border-radius: 16px 10px 16px 10px; padding: 6px 10px; background: #fff; font-size: 20px; }
+.away-list li.ganaste { background: #E3F4E9; }
+.away-list li.perdiste { background: #FFE9E4; }
+.away-list li span { flex: 1; min-width: 0; }
+.sticky.ph-libre { background: #C8F0C4; }
+.rank { display: flex; flex-direction: column; gap: 10px; align-items: flex-start; }
+.rank-list { list-style: none; margin: 0; padding: 0; width: 100%; display: flex; flex-direction: column; gap: 4px; }
+.rk { display: flex; align-items: center; gap: 10px; font-size: 22px; border-bottom: 2px dotted #BDB69C; padding: 2px 0; }
+.rk:last-child { border-bottom: 0; }
+.rk.mine { background: var(--hl-soft); border-radius: 10px; padding-left: 6px; }
+.rk.gap { justify-content: center; color: var(--ink-2); }
+.rk-n { width: 34px; height: 34px; flex: none; display: grid; place-items: center; font-family: var(--f-display); font-weight: 400; font-size: 24px; background: #fff; border: 2.5px solid var(--ink); border-radius: 50%; }
+.rk:nth-child(1) .rk-n { background: #FFC53D; } .rk:nth-child(2) .rk-n { background: #D9DEE6; } .rk:nth-child(3) .rk-n { background: #E8B27A; }
+.rk canvas { width: 42px; height: 42px; flex: none; }
+.rk-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--f-display); font-size: 27px; }
+.rk-rec { color: var(--ink-2); font-size: 19px; white-space: nowrap; }
+.rk-pts { font-family: var(--f-display); font-size: 28px; min-width: 56px; text-align: right; }
+.league-head.l2 { margin-top: 30px; }
+.locked-league { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; font-size: 22px; }
+.locked-league p { margin: 0; flex: 1; min-width: 200px; }
+.lg-dot { display: inline-block; width: 22px; height: 22px; border-radius: 50%; border: 3px solid var(--ink); background: #fff; margin-left: 6px; }
+.lg-dot.on { background: var(--green); }
+/* replay: energy used by each decision, as little bars above the timeline */
+.costrow { position: absolute; left: 0; right: 0; bottom: 20px; height: 14px; pointer-events: none; }
+.seg-cost { position: absolute; bottom: 0; background: #FFC53D; border: 1.5px solid var(--ink); border-bottom: 0; border-radius: 3px 3px 0 0; box-sizing: border-box; opacity: .95; }
+.seg-cost.c1 { height: 5px; } .seg-cost.c2 { height: 9px; } .seg-cost.c3 { height: 13px; }
+@media (max-width: 760px) {
+  .icon-btn.code-btn span { display: none; }
+  .icon-btn.code-btn { padding: 0 9px; }
+  .home-code { font-size: 56px; padding: 8px 14px 4px; }
+  .code-in { font-size: 42px; }
+}

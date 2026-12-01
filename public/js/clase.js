@@ -11,8 +11,10 @@
     code: null, phase: null, avisoEndsAt: null, players: new Map(), feed: [], duels: [], classExamples: 0,
     torneo: null, awards: null, offset: 0, points: 100, myBets: {}, myVote: null, notes: [],
     showCup: false, busy: false, es: null, backoff: 1000, lastSig: null, syncTimer: 0, registering: false, frozen: false,
+    lastProgSig: null, progTimer: 0, reconciled: false, brainReady: false, awayDone: false, hiddenAt: 0,
   });
   const cl = () => (App.S.clase = App.S.clase || {});
+  Net.awayBase = App.S.lastSeenAt || 0; // when this browser was last used: what "Mientras no estabas" counts from
   const registered = () => !!(cl().id && cl().code === Net.code);
   const me = () => (registered() ? Net.players.get(cl().id) || null : null);
   Net.registered = registered;
@@ -81,7 +83,7 @@
     Net.awards = st.awards || null;
     if (st.serverNow) softOffset(st.serverNow);
     applyPhase(st.phase, st.avisoEndsAt);
-    if (st.torneo && !Net.torneo && (st.phase === 'torneo' || st.phase === 'premios')) fetchTorneo();
+    if (st.torneo && !Net.torneo && (st.phase === 'torneo' || st.phase === 'premios' || st.phase === 'libre')) fetchTorneo();
     checkGoal();
   }
   async function loadState() {
@@ -167,6 +169,8 @@
     App.renderNav();
   }
   function clearRegistration() {
+    Net.brainReady = false;
+    Net.reconciled = false;
     App.S.clase = { seenAt: cl().seenAt || 0 };
     Net.lastSig = null;
     App.save();
@@ -182,7 +186,8 @@
     try {
       const r = await api('POST', `/api/clases/${Net.code}/jugadores`, { robot: App.S.robot });
       if (r.ok) {
-        App.S.clase = { code: Net.code, id: r.json.id, key: r.json.key, seenAt: cl().seenAt || Date.now() };
+        App.S.clase = { code: Net.code, id: r.json.id, key: r.json.key, homeCode: r.json.homeCode, syncedAt: 0, seenAt: cl().seenAt || Date.now() };
+        Net.brainReady = true; Net.reconciled = true; // a brand new player: the server has nothing to compare
         adoptRobot(r.json.robot);
         App.save();
         Net.lastSig = null;
@@ -210,12 +215,14 @@
   }
   async function syncNow() {
     clearTimeout(Net.syncTimer);
-    if (!registered() || Net.frozen) return;
+    if (!registered() || Net.frozen || !Net.brainReady) return; // never send a brain before comparing it with the server's
     const sig = brainSig();
     if (sig === Net.lastSig) return;
     const r = await mine('PUT', `/jugadores/${cl().id}`, { robot: App.S.robot, examples: App.S.examples });
     if (r.ok) {
       Net.lastSig = sig;
+      cl().syncedAt = r.json.updatedAt || cl().syncedAt || 0;
+      App.save();
       adoptRobot(r.json.robot);
     } else if (r.status === 404 || r.status === 403) lostPlayer();
     else if (r.status === 409) { Net.frozen = true; Net.lastSig = sig; }
@@ -230,11 +237,190 @@
       Net.myBets = r.json.myBets || {};
       Net.myVote = r.json.myVote || null;
       Net.notes = r.json.notifications || [];
+      if (r.json.homeCode && cl().homeCode !== r.json.homeCode) { cl().homeCode = r.json.homeCode; App.save(); }
       if (Net.myVote) App.S.flags.voted = true;
+      renderCodeBtn();
       changed();
+      await reconcile(r.json);
+      awayCheck();
     } else if (r.status === 404 || r.status === 403) lostPlayer();
   }
   Net.loadPrivate = loadPrivate;
+
+  /* ---------- the same robot on two computers: the richer copy wins, nothing is thrown away ---------- */
+  const exSig = (ex) => ex.map((e) => e.id + e.a).join();
+  async function reconcile(priv) {
+    if (Net.reconciled || !registered() || Net.frozen) return;
+    Net.reconciled = true;
+    if (priv.progress) App.progressIn(priv.progress, 'merge');
+    const synced = cl().syncedAt || 0;
+    if (!(priv.updatedAt > synced)) { Net.lastSig = Net.lastSig || brainSig(); return afterReconcile(); }
+    const r = await api('GET', `/api/clases/${Net.code}/jugadores/${cl().id}/cerebro`);
+    if (!r.ok) { Net.reconciled = false; return; }
+    const S = App.S, remote = r.json;
+    if (exSig(remote.examples) === exSig(S.examples) && remote.robot.name === S.robot.name) {
+      cl().syncedAt = priv.updatedAt;
+      Net.lastSig = brainSig();
+    } else if (S.examples.length > remote.examples.length) {
+      // this computer knows more (it was offline): it keeps its brain and the next sync sends it
+      cl().syncedAt = priv.updatedAt;
+      Net.lastSig = null;
+    } else {
+      // the other computer (home) taught more: bring it here, keeping a copy of what was here just in case
+      if (S.examples.length) S.prev = { at: Date.now(), robot: S.robot, examples: S.examples };
+      S.robot = remote.robot;
+      S.examples = remote.examples;
+      S.nextId = Math.max(S.nextId, 1 + Math.max(0, ...S.examples.map((e) => e.id)));
+      App.invalidate();
+      cl().syncedAt = priv.updatedAt;
+      Net.lastSig = brainSig();
+      App.save();
+      App.renderNav();
+      App.toast('Tu robot aprendió más jugadas en otra compu: ya están acá.', 4200);
+      App.changed();
+    }
+    afterReconcile();
+  }
+  function afterReconcile() {
+    Net.brainReady = true;
+    App.save();
+    scheduleSync();
+    syncProgress(true);
+  }
+
+  /* ---------- progress sync (stickers, league, stats) ---------- */
+  const progSig = () => { const o = App.progressBlob(); o.lastSeenAt = 0; return JSON.stringify(o); };
+  function scheduleProgress() {
+    if (!registered() || !Net.reconciled) return;
+    if (progSig() === Net.lastProgSig) return;
+    clearTimeout(Net.progTimer);
+    Net.progTimer = setTimeout(() => syncProgress(false), 4000);
+  }
+  async function syncProgress(force) {
+    clearTimeout(Net.progTimer);
+    if (!registered()) return;
+    const sig = progSig();
+    if (sig === Net.lastProgSig && !force) return;
+    const r = await mine('PUT', `/jugadores/${cl().id}/progreso`, { progress: App.progressBlob() });
+    if (r.ok) Net.lastProgSig = sig;
+  }
+  Net.syncProgress = syncProgress;
+  const touchSeen = () => { if (App.mode === 'clase') { App.S.lastSeenAt = Date.now(); App.save(); } };
+  setInterval(touchSeen, 20000);
+
+  /* ---------- "Mientras no estabas": what happened to your robot while you were away ---------- */
+  function awayCheck() {
+    if (Net.awayDone || !registered()) return;
+    Net.awayDone = true;
+    const since = Net.awayBase || 0;
+    if (!since) { App.S.lastSeenAt = Date.now(); App.save(); return; }
+    const list = Net.notes.filter((n) => n.kind === 'desafio' && n.at > since).sort((a, b) => a.at - b.at);
+    App.S.lastSeenAt = Date.now();
+    App.save();
+    if (list.length) showAway(list);
+  }
+  Net.awayCheck = awayCheck;
+  function showAway(list) {
+    const S = App.S;
+    list.forEach((n) => {
+      if (n.result === 'ganaste') { S.stats.defended = (S.stats.defended || 0) + 1; S.stats.defStreak = (S.stats.defStreak || 0) + 1; S.stats.defBest = Math.max(S.stats.defBest || 0, S.stats.defStreak); }
+      else if (n.result === 'perdiste') S.stats.defStreak = 0;
+    });
+    const won = list.filter((n) => n.result === 'ganaste').length, lost = list.filter((n) => n.result === 'perdiste').length;
+    const head = `${list.length} ${list.length === 1 ? 'desafío' : 'desafíos'}`;
+    const tail = !won && lost === list.length ? (lost === 1 ? 'perdiste' : `perdiste los ${lost}`) : won && !lost ? (won === 1 ? '¡ganaste!' : `¡ganaste los ${won}!`) : `ganaste ${won}${lost ? ` y perdiste ${lost}` : ''}`;
+    const WORD = { ganaste: 'ganaste', perdiste: 'te ganó', empate: 'empataron' };
+    const rows = list.slice(-6).reverse();
+    App.Snd.pop();
+    App.modal(`<div class="away">
+      <span class="kicker">Mientras no estabas</span>
+      <h3 class="modal-t">${I.svg('bell', 30)} ${head}: ${tail}</h3>
+      <ul class="away-list">${rows.map((n) => `<li class="${n.result}"><i class="res ${n.result === 'ganaste' ? 'w' : n.result === 'perdiste' ? 'l' : 'd'}">${n.result === 'ganaste' ? 'G' : n.result === 'perdiste' ? 'P' : 'E'}</i><span><b>${esc(n.fromName || 'Un robot')}</b> te desafió y ${WORD[n.result] || 'jugaron'}</span>${n.duelId ? `<button class="btn small" data-duel="${esc(n.duelId)}">Ver</button>` : ''}</li>`).join('')}</ul>
+      ${list.length > rows.length ? `<p class="muted center">y ${list.length - rows.length} más, en los avisos</p>` : ''}
+      <div class="center"><button class="btn go big" data-close>¡Listo!</button></div></div>`, (m, close) => {
+      $$('[data-duel]', m).forEach((b) => b.addEventListener('click', () => { close(); openDuel(b.dataset.duel); }));
+    }, 'away-card');
+    App.changed();
+  }
+
+  /* ---------- the home code: show it, and use it to come back ---------- */
+  function renderCodeBtn() {
+    const b = $('#codeBtn');
+    if (!b) return;
+    const show = App.mode === 'clase' && registered() && !!cl().homeCode;
+    b.hidden = !show;
+    if (show && !b._on) { b._on = true; b.innerHTML = `${I.svg('key', 24)}<span>Mi código</span>`; }
+  }
+  Net.renderCodeBtn = renderCodeBtn;
+  function openCode() {
+    const code = cl().homeCode;
+    if (!code) return;
+    App.modal(`<span class="kicker">Para jugar en casa</span>
+      <h3 class="modal-t">${I.svg('key', 30)} Tu código</h3>
+      <div class="home-code" aria-label="Tu código: ${esc(code.replace('-', ' '))}">${esc(code)}</div>
+      <p class="home-help"><b>Anotalo en un papel.</b> En tu casa abrí la página, tocá «Ya tengo un robot» y escribí tu código: vuelve tu robot con todas sus jugadas y figuritas.</p>
+      <div class="row center"><button class="btn" id="codeCopy">Copiar</button><button class="btn go" data-close>Listo</button></div>`, (m) => {
+      $('#codeCopy', m).addEventListener('click', async () => {
+        try { await navigator.clipboard.writeText(code); App.toast('Código copiado', 1800); } catch (e) { App.toast('Anotalo: ' + code, 3000); }
+      });
+    }, 'code-card');
+  }
+  const cb = $('#codeBtn');
+  if (cb) cb.addEventListener('click', () => { App.Snd.click(); openCode(); });
+
+  /* Restores a robot from its code: fresh browser = take everything the server has. */
+  Net.restore = async function (text) {
+    const r = await api('POST', '/api/codigo', { code: text });
+    if (!r.ok) return { ok: false, error: r.status === 0 ? 'No hay conexión. Probá de nuevo en un rato.' : (r.json && r.json.error) || 'No pudimos usar ese código.' };
+    const d = r.json, old = App.S;
+    const prev = old.examples.length ? { at: Date.now(), robot: old.robot, examples: old.examples } : old.prev || null;
+    App.S = Object.assign(App.freshState(), { robot: d.robot, examples: d.examples, sound: old.sound, prev });
+    App.progressIn(d.progress, 'take');
+    App.inferFlags();
+    const same = d.classCode === Net.code;
+    App.S.clase = same ? { code: d.classCode, id: d.id, key: d.key, homeCode: d.homeCode, syncedAt: 0, seenAt: Date.now() } : { seenAt: Date.now() };
+    App.S.lastSeenAt = App.S.lastSeenAt || Date.now();
+    Net.awayBase = App.S.lastSeenAt;
+    App.invalidate();
+    App.save();
+    Object.assign(Net, { lastSig: null, lastProgSig: null, reconciled: !same, brainReady: !same, awayDone: false, frozen: false, myBets: {}, myVote: null });
+    if (same) {
+      Net.lastSig = brainSig();
+      connectSSE();
+      await loadPrivate();
+      loadState();
+    } else maybeRegister();
+    App.renderNav();
+    App.changed();
+    renderCodeBtn();
+    App.go(App.S.flags.listo ? 'entrenar' : 'taller', App.S.flags.listo ? undefined : 'piezas');
+    return { ok: true, robot: d.robot, n: d.examples.length };
+  };
+  App.showRestore = async function () {
+    // the intro can open before the class has answered: give it a moment
+    for (let i = 0; i < 15 && App.mode !== 'clase'; i++) { if (i === 3) tryProbe(); await new Promise((r) => setTimeout(r, 200)); }
+    if (App.mode !== 'clase') return App.toast('Sin conexión con la clase. Probá de nuevo en un rato.', 3000);
+    const have = App.S.examples.length > 0 || App.S.stats.taught > 0;
+    App.modal(`<span class="kicker">Volver a tu robot</span>
+      <h3 class="modal-t">${I.svg('key', 30)} Poné tu código</h3>
+      <form id="codeForm" autocomplete="off"><input id="codeIn" class="code-in" inputmode="text" autocapitalize="characters" spellcheck="false" maxlength="12" placeholder="LUNA-472" aria-label="Tu código">
+      <p class="code-err" id="codeErr" role="alert" hidden></p>
+      ${have ? '<p class="muted center">Ojo: el robot de esta compu se reemplaza por el de tu código.</p>' : ''}
+      <div class="row center"><button class="btn go big" id="codeGo" type="submit">¡Entrar!</button><button class="btn" type="button" data-close>Cancelar</button></div></form>`, (m, close) => {
+      const input = $('#codeIn', m), err = $('#codeErr', m), go = $('#codeGo', m);
+      input.focus();
+      $('#codeForm', m).addEventListener('submit', async (e) => {
+        e.preventDefault();
+        go.disabled = true;
+        const out = await Net.restore(input.value);
+        go.disabled = false;
+        if (!out.ok) { err.textContent = out.error; err.hidden = false; App.Snd.nope(); return; }
+        close();
+        App.Snd.fanfare();
+        App.toast(`¡Volvió ${out.robot.name}! Tiene ${out.n} ${out.n === 1 ? 'jugada' : 'jugadas'}.`, 4200);
+      });
+    }, 'code-card');
+  };
 
   /* ---------- events from the server ---------- */
   function connectSSE() {
@@ -243,7 +429,12 @@
     const q = registered() ? `?player=${encodeURIComponent(cl().id)}` : '';
     const es = new EventSource(`/api/clases/${Net.code}/eventos${q}`);
     Net.es = es;
-    es.onopen = () => { Net.backoff = 1000; loadState(); if (Net.phase === 'torneo') fetchTorneo(); };
+    es.onopen = () => {
+      Net.backoff = 1000;
+      loadState();
+      if (Net.phase === 'torneo') fetchTorneo();
+      if (registered()) { loadPrivate(); syncNow(); syncProgress(false); } // after a server restart: catch up quietly
+    };
     es.onerror = () => {
       if (es.readyState === 2 && Net.es === es) {
         Net.es = null;
@@ -361,8 +552,11 @@
     const won = d.winner === cl().id, lost = d.winner && !won;
     const verdict = won ? 'y ganaste' : lost ? 'y te ganó' : 'y empataron';
     const text = `¡${who} desafió a tu robot ${verdict}!`;
-    Net.notes.unshift({ at: Date.now(), text: `${who} desafió a tu robot ${verdict}`, duelId: d.id });
-    if (won) { App.S.stats.defended = (App.S.stats.defended || 0) + 1; App.changed(); }
+    Net.notes.unshift({ at: Date.now(), kind: 'desafio', from: d.a, fromName: who, result: won ? 'ganaste' : lost ? 'perdiste' : 'empate', text: `${who} desafió a tu robot ${verdict}`, duelId: d.id });
+    const st = App.S.stats;
+    if (won) { st.defended = (st.defended || 0) + 1; st.defStreak = (st.defStreak || 0) + 1; st.defBest = Math.max(st.defBest || 0, st.defStreak); App.changed(); }
+    else if (lost) { st.defStreak = 0; App.save(); }
+    App.S.lastSeenAt = Date.now();
     if (App.view !== 'ring') showNote(text, () => openDuel(d.id));
     renderBell();
   }
@@ -417,16 +611,26 @@
   function playClassDuel(rec, meIdx, summary) {
     const other = meIdx === 0 ? summary.b : summary.a;
     const last = {
-      rec, me: meIdx, sig: App.sig(), oppId: 'clase', back: () => App.go('clase'), backLabel: 'Clase',
+      rec, me: meIdx, sig: App.sig(), oppId: 'clase', oppPlayer: other, back: () => App.go('clase'), backLabel: 'Clase',
       rematch: () => { App.go('clase'); challenge(other); },
     };
     App.last = last;
     App.go('ring', { rec, me: meIdx, back: () => App.go('clase'), backLabel: 'Clase', onEnd: () => finishClassDuel(rec, meIdx, last) });
   }
+  /* The champion of the class: the Copa winner when there was one, else whoever leads the ranking. */
+  function championId() {
+    if (Net.awards && Net.awards.campeon) return Net.awards.campeon.player;
+    const top = [...Net.players.values()].sort((a, b) => b.rating - a.rating)[0];
+    return top ? top.id : null;
+  }
   function finishClassDuel(rec, meIdx, last) {
     const w = rec.winner === meIdx ? 1 : rec.winner === 1 - meIdx ? -1 : 0;
     if (w === 1) App.Snd.fanfare(); else App.Snd.sad();
     const clean = w === 1 && !rec.rounds.some((r) => r.winner === 1 - meIdx);
+    if (w === 1) {
+      if (App.Ring && App.Ring.endBattery(rec, meIdx) > 0.5) App.S.flags.pilaSobrada = true;
+      if (last.oppPlayer && last.oppPlayer === championId()) App.S.flags.venciCampeon = true;
+    }
     App.setPendingFix(!clean, last.oppId, rec.names[1 - meIdx], w === 1); // same rule as the league: a clean win moves on
     const card = $('#arenaCard');
     if (!card) return;
@@ -473,6 +677,7 @@
     desafios: { icon: 'ring', k: 'Desafíos', t: '¡Desafiá a tus compañeros!' },
     aviso: { icon: 'clock', k: '¡Últimos minutos!', t: 'Quedan <b id="phaseCd" class="num"></b> para entrenar' },
     premios: { icon: 'trophy', k: 'Premios', t: '¡Mirá los premios!' },
+    libre: { icon: 'ring', k: 'Modo libre', t: '¡Desafiá cuando quieras!' },
   };
   function cdText() {
     return K.fmtTime((Net.avisoEndsAt || 0) - Net.serverNow());
@@ -480,7 +685,8 @@
   function phaseNote() {
     const ph = PHASES[Net.phase] || PHASES.llegada;
     const extra = Net.phase === 'premios' ? '' : '';
-    return `<div class="sticky tilt1 ph-${Net.phase || 'llegada'}"><span class="kicker">${ph.k}</span><div class="sticky-t">${I.svg(ph.icon, 46)}<span>${ph.t}</span></div>${extra}</div>`;
+    const sub = Net.phase === 'libre' ? '<span class="sub">Se juega en casa, sin horarios. Entrená, desafiá y subí en el ranking.</span>' : extra;
+    return `<div class="sticky tilt1 ph-${Net.phase || 'llegada'}"><span class="kicker">${ph.k}</span><div class="sticky-t">${I.svg(ph.icon, 46)}<span>${ph.t}</span></div>${sub}</div>`;
   }
 
   function challengeInfo(p) {
@@ -541,6 +747,26 @@
       if (box.children[i] !== el) box.insertBefore(el, box.children[i] || null);
     });
   }
+  /* Free mode: the ranking and the awards of the last Copa stay on the Clase tab. */
+  function rankHTML() {
+    const list = [...Net.players.values()].filter((p) => p.wins + p.losses + p.draws > 0 || p.nEx > 0).sort((a, b) => b.rating - a.rating || b.wins - a.wins || a.robot.name.localeCompare(b.robot.name, 'es'));
+    if (!list.length) return '';
+    const id = registered() ? cl().id : null, top = list.slice(0, 8);
+    const mine = id && !top.some((p) => p.id === id) ? list.find((p) => p.id === id) : null;
+    const row = (p) => `<li class="rk ${p.id === id ? 'mine' : ''}"><b class="rk-n num">${list.indexOf(p) + 1}</b><canvas data-rk="${p.id}" aria-hidden="true"></canvas><span class="rk-name">${esc(p.robot.name)}${p.id === id ? ' <i class="vos">VOS</i>' : ''}</span><span class="rk-rec">${p.wins} G · ${p.losses} P</span><b class="rk-pts num">${p.rating}</b></li>`;
+    return `<h3 class="sec-title">Ranking</h3><div class="card tape rank"><ol class="rank-list">${top.map(row).join('')}${mine ? `<li class="rk gap">…</li>${row(mine)}` : ''}</ol>
+      ${Net.torneo ? '<button class="btn small ghost" data-seecup>Ver la llave de la Copa</button>' : ''}</div>`;
+  }
+  function renderFreeExtras(box) {
+    const free = Net.phase === 'libre';
+    const rank = free ? rankHTML() : '';
+    if (box._rank !== rank) {
+      $('#rankBox').innerHTML = box._rank = rank;
+      $$('canvas[data-rk]', box).forEach((cv) => { const p = Net.players.get(cv.dataset.rk); if (p) D.portrait(cv, p.robot, { fit: 27, heading: Math.PI, mood: 'neutral' }); });
+    }
+    const aw = free && Net.awards && Net.awardsHTML ? Net.awardsHTML() : '';
+    if (box._aw !== aw) $('#awardsBox').innerHTML = box._aw = aw;
+  }
   function feedHTML() {
     const items = Net.feed.slice(0, 5);
     return items.length ? `<ul class="feedlist">${items.map((f) => `<li>${I.svg('mic', 20)}<span>${esc(f.text)}</span></li>`).join('')}</ul>` : '<p class="muted">Acá aparece lo que va pasando en la clase.</p>';
@@ -552,6 +778,8 @@
         <div id="phaseNote"></div>
         <div class="card tape goal" id="goalCard"></div>
         <div id="joinCard"></div>
+        <div id="rankBox"></div>
+        <div id="awardsBox"></div>
         <div class="league-head"><h2 class="page-title">Tu clase</h2><span class="count-chip" id="whoCount"></span></div>
         <div class="figus" id="classFigus"></div>
         <h3 class="sec-title">Lo que pasa</h3>
@@ -562,15 +790,18 @@
         if (ch && !ch.disabled) { App.Snd.click(); challenge(ch.dataset.ch); }
         else if (hv && !hv.disabled) vote(hv.dataset.vote);
         else if (e.target.closest('#joinGo')) App.go('taller', 'pintar');
+        else if (e.target.closest('#joinCode')) App.showRestore();
+        else if (e.target.closest('[data-seecup]')) { Net.showCup = true; App.views.clase.render(); }
       };
     }
     const note = phaseNote();
     if (box._note !== note) { $('#phaseNote').innerHTML = (box._note = note); }
     const goal = K.thermoHTML(Net.classExamples);
     if (box._goal !== goal) { $('#goalCard').innerHTML = (box._goal = goal); }
-    const join = registered() ? '' : '<div class="note"><b>Poneles nombre a tu robot</b> para entrar a la clase.<div class="row"><button class="btn go" id="joinGo">Pintar</button></div></div>';
+    const join = registered() ? '' : '<div class="note"><b>Poneles nombre a tu robot</b> para entrar a la clase.<div class="row"><button class="btn go" id="joinGo">Pintar</button><button class="link" id="joinCode">Ya tengo un robot: poné tu código</button></div></div>';
     if (box._join !== join) { $('#joinCard').innerHTML = (box._join = join); }
     $('#whoCount').textContent = Net.players.size;
+    renderFreeExtras(box);
     syncCards($('#classFigus'));
     const feed = feedHTML();
     if (box._feed !== feed) { $('#feedCard').innerHTML = (box._feed = feed); }
@@ -594,6 +825,7 @@
     }
     if (Net.phase === 'torneo' && App.Copa) { App.Copa.renderCup(host); return; }
     if (Net.phase === 'premios' && App.Copa) { Net.showCup ? App.Copa.renderCup(host) : App.Copa.renderPremios(host); return; }
+    if (Net.phase === 'libre' && Net.showCup && Net.torneo && App.Copa) { App.Copa.renderCup(host); return; }
     if (App.Copa) App.Copa.leaveCup();
     renderLobby(host);
   }
@@ -620,7 +852,7 @@
         btn: () => 'Entrenar', act: () => App.go('entrenar'), done: () => false,
       };
     }
-    if (ph === 'desafios' && reg && App.S.examples.length) {
+    if ((ph === 'desafios' || ph === 'libre') && reg && App.S.examples.length) {
       if (!(App.S.stats.chMade > 0)) return { id: 'c-desafiar', text: () => 'Desafiá a un compañero', btn: () => 'Elegir', act: () => App.go('clase'), done: () => false };
       if (!App.S.flags.voted) return { id: 'c-votar', text: () => 'Votá el robot más lindo', btn: () => 'Votar', act: () => App.go('clase'), done: () => false };
     }
@@ -642,6 +874,9 @@
       { id: 'c-semis', name: 'Llegaste a semis', icon: 'medal', color: '#8E4EC6', test: reach(4) },
       { id: 'c-final', name: 'Llegaste a la final', icon: 'trophy', color: '#FF8A3D', test: reach(5) },
       { id: 'c-campeon', name: 'Campeón', icon: 'crown', color: '#FFC53D', test: reach(6) },
+      { id: 'c-diez', name: '10 desafíos', text: '10', color: '#FF8A3D', test: () => (App.S.stats.chMade || 0) >= 10 },
+      { id: 'c-invicta', name: 'Defensa invicta', icon: 'esperar', color: '#30A46C', test: () => (App.S.stats.defBest || 0) >= 5 },
+      { id: 'c-rey', name: 'Le ganaste al campeón', icon: 'crown', color: '#E93D82', test: () => !!App.S.flags.venciCampeon },
     );
   }
 
@@ -663,13 +898,17 @@
     if (registered()) { await loadPrivate(); syncNow(); }
     maybeRegister();
     App.renderMission();
+    renderCodeBtn();
     return true;
   }
-  App.onChange(() => { if (App.mode === 'clase') { maybeRegister(); scheduleSync(); } });
+  App.onChange(() => { if (App.mode === 'clase') { maybeRegister(); scheduleSync(); scheduleProgress(); } });
   const bell = $('#bellBtn');
   if (bell) { bell.innerHTML = `${I.svg('bell', 26)}<span id="bellN" class="bell-n" hidden></span>`; bell.addEventListener('click', openBell); }
+  window.addEventListener('online', () => { if (App.mode === 'clase') { if (!Net.es) recheckClass(); syncNow(); syncProgress(false); } });
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden || App.mode !== 'clase') return;
+    if (App.mode !== 'clase') return;
+    if (document.hidden) { Net.hiddenAt = Date.now(); Net.awayBase = Net.hiddenAt; touchSeen(); syncProgress(true); return; }
+    if (Net.hiddenAt && Date.now() - Net.hiddenAt > 60000) { Net.reconciled = false; Net.awayDone = false; loadPrivate(); }
     syncClock();
     loadState();
     if (Net.phase === 'torneo') fetchTorneo();
@@ -685,7 +924,9 @@
     if (App.mode !== 'clase') return tryProbe();
     if (!Net.es && !document.hidden) recheckClass();
     maybeRegister();
+    if (registered() && !Net.brainReady && !Net.reconciling) loadPrivate();
     scheduleSync();
+    scheduleProgress();
     if (Net.phase === 'torneo') fetchTorneo();
   }, 20000);
   tryProbe();

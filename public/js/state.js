@@ -49,6 +49,7 @@
   App.S = S;
   App.DEFAULT_NAME = DEFAULT_NAME;
   App.STORE_KEY = KEY;
+  App.freshState = defaultState;
   App.save = function () {
     try { localStorage.setItem(KEY, JSON.stringify(App.S)); } catch (e) { /* ignore */ }
   };
@@ -82,7 +83,9 @@
   App.myEntry = () => C.brainEntry(JSON.parse(JSON.stringify(App.S.robot)), App.S.examples.slice());
   App.lookOf = (entry) => Object.assign({}, entry.look, entry.spec);
   App.sig = () => JSON.stringify([App.S.robot.traccion, App.S.robot.herramienta, App.S.robot.bateria, App.S.robot.sensores, App.S.examples.map((e) => [e.id, e.a])]);
-  App.OPPONENTS = [C.SPARRING, ...C.RIVALS];
+  App.LIGA1 = C.RIVALS.map((r) => r.id);
+  App.LIGA2 = C.RIVALS2.map((r) => r.id);
+  App.OPPONENTS = [C.SPARRING, ...C.RIVALS, ...C.RIVALS2];
   App.opp = (id) => App.OPPONENTS.find((o) => o.id === id);
   App.bestResult = function (id) {
     const r = App.S.league[id];
@@ -90,7 +93,64 @@
     return Math.max(...r.attempts.map((a) => a.w));
   };
   App.won = (id) => App.bestResult(id) === 1;
+  App.liga1Done = () => App.LIGA1.every(App.won);
+  App.liga2Done = () => App.LIGA2.every(App.won);
   App.sensorName = (id) => { const s = C.SENSORS.find((x) => x.id === id); return s ? s.name : ''; };
+
+  /* ---------- progress that travels with the robot (home code) ---------- */
+  /* Everything but the robot and its examples (those have their own endpoint): flags, stats, stickers, league results.
+     Small on purpose: the server keeps at most 32 KB of it. */
+  App.progressOut = function (slim) {
+    const S = App.S, keep = slim ? 4 : 12;
+    const league = {};
+    Object.keys(S.league).forEach((id) => { league[id] = { attempts: S.league[id].attempts.slice(-keep) }; });
+    return {
+      v: 1, nextId: S.nextId, league, history: S.history.slice(slim ? -20 : -80), funny: S.funny.slice(-20),
+      flags: S.flags, stats: S.stats, stickers: S.stickers, introSeen: !!S.introSeen, lastSeenAt: S.lastSeenAt || 0,
+    };
+  };
+  App.progressBlob = function () {
+    let p = App.progressOut();
+    if (JSON.stringify(p).length > 30000) p = App.progressOut(true);
+    return p;
+  };
+  const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+  /* how 'take': a fresh browser adopts the server's copy. 'merge': an existing browser keeps whatever is richer. */
+  App.progressIn = function (p, how) {
+    if (!isObj(p)) return;
+    const S = App.S;
+    if (how === 'take') {
+      ['league', 'flags', 'stats', 'stickers'].forEach((k) => { if (isObj(p[k])) S[k] = p[k]; });
+      ['history', 'funny'].forEach((k) => { if (Array.isArray(p[k])) S[k] = p[k]; });
+      if (Number.isFinite(p.nextId)) S.nextId = Math.max(S.nextId, p.nextId);
+      if (Number.isFinite(p.lastSeenAt)) S.lastSeenAt = p.lastSeenAt;
+      S.stats = Object.assign({ taught: 0, corrections: 0, actions: {} }, S.stats);
+      return;
+    }
+    if (isObj(p.stickers)) Object.keys(p.stickers).forEach((id) => { if (!S.stickers[id] || p.stickers[id] < S.stickers[id]) S.stickers[id] = p.stickers[id]; });
+    if (isObj(p.stats)) {
+      Object.keys(p.stats).forEach((k) => {
+        const v = p.stats[k];
+        if (typeof v === 'number') S.stats[k] = Math.max(S.stats[k] || 0, v);
+        else if (isObj(v)) { const o = (S.stats[k] = isObj(S.stats[k]) ? S.stats[k] : {}); Object.keys(v).forEach((a) => { o[a] = Math.max(o[a] || 0, v[a] || 0); }); }
+        else if (S.stats[k] === undefined) S.stats[k] = v;
+      });
+    }
+    if (isObj(p.flags)) Object.keys(p.flags).forEach((k) => { if (S.flags[k] === undefined || (p.flags[k] === true && S.flags[k] === false)) S.flags[k] = p.flags[k]; });
+    if (isObj(p.league)) Object.keys(p.league).forEach((id) => { const a = p.league[id] && p.league[id].attempts; if (Array.isArray(a) && (!S.league[id] || S.league[id].attempts.length < a.length)) S.league[id] = { attempts: a }; });
+    ['history', 'funny'].forEach((k) => { if (Array.isArray(p[k]) && p[k].length > S[k].length) S[k] = p[k]; });
+    if (Number.isFinite(p.nextId)) S.nextId = Math.max(S.nextId, p.nextId);
+  };
+  /* A restored robot that has no saved flags (it never synced any) still has to skip the beginner steps. */
+  App.inferFlags = function () {
+    const S = App.S;
+    S.flags.listo = true;
+    if (S.robot.name !== DEFAULT_NAME) { S.flags.named = true; S.flags.pintado = true; }
+    if (S.examples.length >= 5) S.flags.ex5 = true;
+    S.stats.taught = Math.max(S.stats.taught || 0, S.examples.length);
+    S.nextId = Math.max(S.nextId, 1 + Math.max(0, ...S.examples.map((e) => e.id)));
+    S.introSeen = true;
+  };
 
   /* Anything that changes the game calls this: missions, album and badges re-check themselves. */
   App.onChange = (fn) => App.changeHooks.push(fn);
