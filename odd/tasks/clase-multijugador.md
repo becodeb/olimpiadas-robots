@@ -51,9 +51,9 @@ Class creation through the public API is disabled.
 ## Tasks
 - [x] T1 Server + recordings (delegated writer: 2+ non-trivial files) — done: 6a8c8b5, 40f2b52, 5e97494; `npm test` 17/17 (parent spot check) — `server/`, `public/core.js` recording API, `node --test`.
 - [x] T2 Hand-drawn visual system + intuitive solo flow (delegated writer) — done: 56dead8, 3d0f5d9; e2e-solo 17/17 ok (parent re-ran with real fonts: only 2 console 404s, to fix in T3); npm test 17/17.
-- [ ] T3 Class features in the student app + projector page (delegated writer).
-- [ ] T4 Dockerfile + Coolify deploy at olimpiadas.becode.com.ar (inline: deploy actions). App created 2026-11-30 (uuid qgfwouphbkieqh3tarkvjtyo, /data volume, labels fixed to port 3000); placeholder live, healthz 200. Redeploy: `tools/deploy.sh`.
-- [ ] T5 Full-flow verification on the live site (two students + projector) and report.
+- [x] T3 Class features in the student app + projector page (delegated writer) — done: 772b9d4..0b9d599; npm test 29/29 (parent spot check); e2e-clase 36/36, e2e-solo ok.
+- [x] T4 Dockerfile + Coolify deploy at olimpiadas.becode.com.ar (inline: deploy actions). App created 2026-11-30 (uuid qgfwouphbkieqh3tarkvjtyo, /data volume, labels fixed to port 3000); placeholder live, healthz 200. Redeploy: `tools/deploy.sh`. Coolify caps the Dockerfile at ~98 KB (one shell arg, base64'd): bundle is esbuild-minified + brotli + Z85 → 96 KB, right at the limit; e2e-solo and e2e-clase pass against that exact minified tree (deploy/app). Long-term: build from a git repo instead (needs the user's OK to push).
+- [~] T5 Live verification — partial: live smoke OK (student joins class, teacher key 200 / bad key 403, no console errors), then class reset to a clean `llegada`. Full class flow verified only locally on the deployed bundle; not yet with real students.
 
 ## Acceptance criteria
 - A first-time student can go Taller → Entrenar → Ring → Repetición following only the mission bar.
@@ -66,4 +66,4 @@ Class creation through the public API is disabled.
 - Engram mirror `odd/clase-multijugador/tasks`: PENDING (mem_save returned ambiguous_project for olimpiadas-robots).
 
 ## Next step
-T1.
+User tries it; decide on a git repo for deploys (Dockerfile size ceiling).
