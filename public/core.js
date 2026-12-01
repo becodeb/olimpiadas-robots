@@ -402,6 +402,17 @@
     this.bots[1].decideT = DECIDE_EVERY / 2;
     this.layout = L;
     this.t = 0;
+    const st = this.opts.start;
+    if (st && this.round === 0) {
+      // custom start (used by previewAction): exact positions, velocities, batteries and clock
+      st.bots.forEach((s, i) => {
+        const b = this.bots[i];
+        b.x = s.x; b.y = s.y; b.h = s.h; b.tgt = s.h;
+        b.vx = s.vx || 0; b.vy = s.vy || 0;
+        if (s.bat !== undefined) b.bat = s.bat;
+      });
+      this.t = st.t || 0;
+    }
     this.frames = [];
     this.decisions = [];
     this.events = [];
@@ -753,6 +764,53 @@
     return true;
   };
 
+  /* Preview of one action: YOUR robot keeps `action` for about 1.6 s starting from the exact geometry of a training
+     situation, simulated with the real Match physics. The rival keeps its motion (pushes if it was coming, else waits).
+     situation: { me:{x,y,h}, rv:{x,y,h,vx,vy}, f }. Returns frames at 30 Hz:
+     [{ t, me:{x,y,h,out}, rv:{x,y,h,out}, bat, events:[{type,who,t}] }]. Deterministic. */
+  const PREVIEW_RIVAL = { traccion: 'ruedas', herramienta: 'paragolpes', bateria: 'chica', sensores: [] };
+  function forcedEntry(action, spec, name) {
+    return { spec, name, look: spec, model: { predict: () => ({ action, conf: 1, neighbors: [], votes: {} }) } };
+  }
+  function previewAction(situation, action, robot, opts) {
+    opts = opts || {};
+    const dur = opts.duration || 1.6;
+    const f = situation.f || sense(situation.me, situation.rv, { fuerza: 0.5, bat: 1, timeLeft: ROUND_TIME });
+    const bat = f[FI.bat], timeLeft = f[FI.tiempo] * ROUND_TIME;
+    const rvAction = f[FI.ataca] > 0.3 ? 'empujar' : 'esperar';
+    const t0 = clamp(ROUND_TIME - timeLeft, 0, ROUND_TIME - dur - 0.2);
+    const me = situation.me, rv = situation.rv;
+    const m = new Match(forcedEntry(action, robot, 'preview'), forcedEntry(rvAction, PREVIEW_RIVAL, 'rival'), {
+      start: {
+        t: t0,
+        bots: [
+          { x: me.x, y: me.y, h: me.h, bat },
+          { x: rv.x, y: rv.y, h: rv.h, vx: rv.vx || 0, vy: rv.vy || 0, bat: 0.85 },
+        ],
+      },
+    });
+    const frames = [];
+    let seen = 0;
+    const snap = (n) => {
+      const [A, B] = m.bots;
+      const evs = m.events.slice(seen).map((e) => ({ type: e.type, who: e.who, t: r2(e.t - t0) }));
+      seen = m.events.length;
+      frames.push({
+        t: r3(n / 60),
+        me: { x: r2(A.x), y: r2(A.y), h: r3(A.h), out: A.out },
+        rv: { x: r2(B.x), y: r2(B.y), h: r3(B.h), out: B.out },
+        bat: r3(A.bat),
+        events: evs,
+      });
+    };
+    snap(0);
+    for (let n = 1; n <= Math.round(dur * 60) && !m.roundOver; n++) {
+      m.step(1 / 60);
+      if (n % 2 === 0) snap(n);
+    }
+    return frames;
+  }
+
   function runDuel(entryA, entryB) {
     const m = new Match(entryA, entryB);
     let guard = 0;
@@ -977,7 +1035,7 @@
     TAU, clamp, angDiff, rngFrom, RING_R, BOT_R, ROUND_TIME, BUDGET, LIMITS, PARTS, SENSORS, TRACTION,
     FEATURES, FI, ACTIONS, ACT, TOOL_ACTION, STYLES, LAYOUTS, RIVALS, SPARRING, PROBES,
     actionLabel, actionDesc, actionCode, actionStyle, findPart, specStats, visibleMask, trainModel, similarity,
-    sense, makeSituation, personality, doubtStats, tendencies, rulesTree, Match, runDuel, rivalEntry, ex,
+    sense, previewAction, makeSituation, personality, doubtStats, tendencies, rulesTree, Match, runDuel, rivalEntry, ex,
   };
   root.Core = API;
   if (typeof module !== 'undefined') module.exports = API;
