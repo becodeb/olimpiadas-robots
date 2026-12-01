@@ -20,10 +20,11 @@ Delegated direct (2+ non-trivial files: core.js preview API, entrenar.js, ring.j
 Checks: npm test, e2e-solo, e2e-clase, a new unit test for the preview API.
 
 ## Tasks
-- [ ] A1 Core preview API + test
-- [ ] A2 Entrenar: preview on hover/focus/long-press + caption + first-time tour
-- [ ] A3 Battery/time scoreboard in Entrenar, duels, Copa and replay
-- [ ] A4 Deploy (tools/deploy.sh) and live check
+- [x] A1 Core preview API + test (645c7fd)
+- [x] A2 Entrenar: preview on hover/focus/long-press + caption + first-time tour
+- [x] A3 Battery/time scoreboard in Entrenar, duels, Copa and replay
+- [x] A4 Deploy (tools/deploy.sh) and live check
 
 ## Progress
 - 2026-12-01: document created.
+- 2026-12-01: done — 645c7fd, bc24744, f1a958d, 475e8ad; npm test 33/33 (parent spot check), e2e-solo + e2e-clase 36/36 green; deployed.
