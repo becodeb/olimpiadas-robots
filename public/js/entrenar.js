@@ -129,7 +129,8 @@
     }
     const tool = App.S.robot.herramienta;
     el.className = 'act-cap';
-    el.style.color = C.ACT[a].color;
+    // Light action colors (yellow) are unreadable as text on paper: use a dark ochre instead.
+    el.style.color = C.ACT[a].ink === '#fff' ? C.ACT[a].color : '#8A5A00';
     const n = C.actionCost(a, tool);
     el.innerHTML = `${I.act(a, tool, 26)}<b>${esc(C.actionLabel(a, tool))}:</b><span>${esc(CAPTION[captionKey(a)])} · ${C.COST_WORD[n]}</span>${I.cost(n, 16)}`;
   }
