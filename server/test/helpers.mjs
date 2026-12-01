@@ -29,6 +29,8 @@ export async function start(opts = {}) {
     challengeCooldownMs: 8000,
     porraCooldownMs: 1500,
     writeDebounceMs: 20,
+    autoSchedule: false, // the timetable has its own tests; here the phases only move when the test says so
+    scheduleTickMs: 0,
     ...opts,
   });
   const port = await app.listen(0, '127.0.0.1');

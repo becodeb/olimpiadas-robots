@@ -8,6 +8,7 @@ import Core from './core-bridge.mjs';
 import { Store } from './store.mjs';
 import { pickCode } from './words.mjs';
 import { createStatic } from './static.mjs';
+import { TZ, TIMED, DEFAULT_TIMES, CUP_MARGIN_MS, localParts, atToday, validateTimes, layoutCup } from './schedule.mjs';
 import {
   START_POINTS, BET_AMOUNTS, elo, uniqueName, decisiveCause, funnyLines, duelFeedText, summarizeDuel, voteCounts,
   publicPlayer, settleBets, betTotals, isRudeName, playerStyle, seedOrder, bracketSize, funnyMoments, torneoView,
@@ -53,6 +54,8 @@ export function createServer(opts = {}) {
     torneoRevealMs: num(opts.torneoRevealMs ?? env.TORNEO_REVEAL_MS, 6000),
     torneoGapMs: num(opts.torneoGapMs ?? env.TORNEO_GAP_MS, 6000),
     torneoLeadMs: num(opts.torneoLeadMs ?? env.TORNEO_LEAD_MS, 3000),
+    autoSchedule: (opts.autoSchedule ?? env.AUTO_SCHEDULE) === undefined ? true : !['0', 'false', 'off', false].includes(opts.autoSchedule ?? env.AUTO_SCHEDULE),
+    scheduleTickMs: num(opts.scheduleTickMs ?? env.SCHEDULE_TICK_MS, 5000),
     challengeCooldownMs: num(opts.challengeCooldownMs ?? env.CHALLENGE_COOLDOWN_MS, 8000),
     porraCooldownMs: num(opts.porraCooldownMs ?? env.PORRA_COOLDOWN_MS, 1500),
     writeDebounceMs: num(opts.writeDebounceMs, 1000),
@@ -84,11 +87,25 @@ export function createServer(opts = {}) {
     dir: cfg.dataDir,
     debounceMs: cfg.writeDebounceMs,
     maxAgeMs: cfg.maxAgeMs,
-    onLoad: (cls) => scheduleTorneo(cls),
+    onLoad: (cls) => (ensureSchedule(cls), scheduleTorneo(cls)),
   });
   store.init();
   const serveStatic = createStatic(cfg.publicDir);
   const recCache = new Map(); // "CODE:duelId" -> recording
+
+  /* ---------- the class timetable ---------- */
+  function newSchedule() {
+    return { auto: cfg.autoSchedule, times: { ...DEFAULT_TIMES }, day: null, fired: {} };
+  }
+  function ensureSchedule(cls) {
+    if (!cls.schedule || typeof cls.schedule !== 'object') cls.schedule = newSchedule();
+    const sc = cls.schedule;
+    const ok = sc.times && TIMED.every((k) => sc.times[k]) && validateTimes(sc.times).ok;
+    if (!ok) sc.times = { ...DEFAULT_TIMES };
+    if (typeof sc.auto !== 'boolean') sc.auto = true;
+    if (!sc.fired || typeof sc.fired !== 'object') sc.fired = {};
+    return sc;
+  }
 
   /* ---------- the one active class ---------- */
   function createClass() {
@@ -96,7 +113,7 @@ export function createServer(opts = {}) {
     const code = pickCode(store.codes);
     const cls = {
       code, createdAt: t, touchedAt: t, phase: 'llegada', avisoEndsAt: null, players: {}, duels: [], snaps: {},
-      torneo: null, feed: [], moments: [], awards: null,
+      torneo: null, feed: [], moments: [], awards: null, schedule: newSchedule(),
     };
     store.add(cls);
     return cls;
@@ -110,6 +127,7 @@ export function createServer(opts = {}) {
     const cls = store.get(String(code).toUpperCase());
     if (!cls) fail(404, 'No encontramos esa clase.');
     tickTorneo(cls);
+    tickSchedule(cls);
     if (now() - cls.touchedAt > 3600e3) {
       cls.touchedAt = now();
       store.markDirty(cls);
@@ -205,7 +223,10 @@ export function createServer(opts = {}) {
   };
   function setPhase(cls, phase) {
     cls.phase = phase;
-    cls.avisoEndsAt = phase === 'aviso' ? now() + cfg.avisoMs : null;
+    // with the timetable on, the countdown runs to the minute the Copa is due; otherwise it is the default 5 minutes
+    const sc = cls.schedule;
+    const due = sc && sc.auto ? atToday(now(), sc.times.torneo) : 0;
+    cls.avisoEndsAt = phase === 'aviso' ? (due > now() ? due : now() + cfg.avisoMs) : null;
     if (phase === 'premios') cls.awards = computeAwards(cls);
     else cls.awards = null;
     if (PHASE_FEED[phase]) pushFeed(cls, PHASE_FEED[phase]);
@@ -270,7 +291,7 @@ export function createServer(opts = {}) {
     setPhase(cls, 'premios');
   }
 
-  async function startTorneo(cls) {
+  async function startTorneo(cls, o = {}) {
     if (cls.torneo) fail(409, 'La Copa ya se jugó en esta clase.');
     if (cls.rt.building) fail(409, 'Ya se está armando la Copa.');
     const field = Object.values(cls.players).filter((p) => p.examples.length > 0);
@@ -324,22 +345,29 @@ export function createServer(opts = {}) {
       }
       const t0 = now();
       const real = matches.filter((m) => !m.bye);
-      const live = real.slice(-3);
+      // With the timetable on, the Copa has to end CUP_MARGIN_MS before the awards: squeeze it if it starts late.
+      const sc = ensureSchedule(cls);
+      const premiosAt = atToday(t0, sc.times.premios);
+      const deadline = sc.auto && premiosAt > t0 ? premiosAt - CUP_MARGIN_MS : Infinity;
+      const plan = layoutCup(real, { reveal: cfg.torneoRevealMs, gap: cfg.torneoGapMs, lead: cfg.torneoLeadMs, bet: cfg.torneoBetMs }, deadline - t0);
+      if (!plan.fits && o.requireFit) fail(409, 'Ya no hay tiempo para la Copa.');
+      const P = plan.params;
+      const live = real.slice(-plan.live);
       live.forEach((m) => (m.live = true));
       const pre = [...new Set(real.filter((m) => !m.live).map((m) => m.round))].sort((x, y) => x - y);
       const revealAt = {};
-      pre.forEach((r, k) => (revealAt[r] = t0 + (k + 1) * cfg.torneoRevealMs));
-      let cursor = t0 + pre.length * cfg.torneoRevealMs + cfg.torneoLeadMs;
+      pre.forEach((r, k) => (revealAt[r] = t0 + (k + 1) * P.reveal));
+      let cursor = t0 + pre.length * P.reveal + P.lead;
       for (const m of live) {
         m.betOpensAt = cursor;
-        m.startsAt = cursor + cfg.torneoBetMs;
+        m.startsAt = cursor + P.bet;
         m.endsAt = m.startsAt + m.durMs;
         m.bets = {};
         m.settled = false;
         m.results = {};
-        cursor = m.endsAt + cfg.torneoGapMs;
+        cursor = m.endsAt + P.gap;
       }
-      cls.torneo = { id: 't' + hex(3), startedAt: t0, size, rounds, entrants, matches, revealAt, champion: null };
+      cls.torneo = { id: 't' + hex(3), startedAt: t0, size, rounds, entrants, matches, revealAt, champion: null, squeezed: plan.params.bet < cfg.torneoBetMs || plan.live < Math.min(3, real.length), overtime: !plan.fits };
       cls.moments = [...(cls.moments || []), ...moments].slice(-MAX_MOMENTS);
       cls.avisoEndsAt = null;
       cls.awards = null;
@@ -356,6 +384,73 @@ export function createServer(opts = {}) {
       throw err;
     } finally {
       cls.rt.building = false;
+    }
+  }
+
+
+  /* ---------- the timetable: automatic phases ---------- */
+  const LABELS = { llegada: 'Llegada', entrenar: 'Entrenar', desafios: 'Desafíos', aviso: 'Últimos 5 min', torneo: 'Copa', premios: 'Premios' };
+  const phaseIdx = (p) => PHASES.indexOf(p);
+
+  /** A manual change at this moment settles every step whose time has already come: auto must not apply them again
+      (it never moves the class backwards). Steps still in the future keep waiting for their time. */
+  function markFired(cls) {
+    const sc = ensureSchedule(cls), n = now();
+    for (const p of TIMED) if (atToday(n, sc.times[p]) <= n) sc.fired[p] = true;
+  }
+  /** The Copa ran out of clock: settle whatever is left right now and go to the awards. */
+  function forceFinishCup(cls) {
+    const t = cls.torneo;
+    for (const m of t.matches) if (m.live && !m.settled) settleMatch(cls, m);
+    if (cls.phase === 'torneo') finishCup(cls);
+    cls.rt.torneoEmitted = null;
+    tickTorneo(cls);
+  }
+  function scheduleView(cls) {
+    const sc = ensureSchedule(cls), n = now();
+    const steps = [{ id: 'llegada', label: LABELS.llegada, at: null, atMs: null }];
+    for (const id of TIMED) steps.push({ id, label: LABELS[id], at: sc.times[id], atMs: atToday(n, sc.times[id]) });
+    const next = steps.find((x) => x.atMs !== null && x.atMs > n && phaseIdx(x.id) > phaseIdx(cls.phase)) || null;
+    return {
+      auto: sc.auto, times: { ...sc.times }, defaults: { ...DEFAULT_TIMES }, tz: TZ, serverNow: n, nowHM: localParts(n).hm,
+      phase: cls.phase, steps, next: next ? { phase: next.id, label: next.label, at: next.at, inMs: next.atMs - n } : null,
+    };
+  }
+  function emitSchedule(cls) {
+    emit(cls, 'horario', scheduleView(cls));
+    dirty(cls);
+  }
+  /** Moves the class forward when a step of the timetable has been reached. Cheap: called on every read and every few seconds. */
+  function tickSchedule(cls) {
+    if (cls.archived || cls.rt.building) return;
+    const sc = ensureSchedule(cls), n = now(), lp = localParts(n);
+    if (sc.day !== lp.date) {
+      sc.day = lp.date;
+      sc.fired = {};
+      dirty(cls);
+    }
+    if (!sc.auto) return;
+    const t = cls.torneo;
+    if (cls.phase === 'torneo' && t && !t.overtime && n >= atToday(n, sc.times.premios)) forceFinishCup(cls);
+    const passed = TIMED.filter((p) => !sc.fired[p] && atToday(n, sc.times[p]) <= n);
+    if (!passed.length) return;
+    passed.forEach((p) => (sc.fired[p] = true));
+    dirty(cls);
+    for (const target of passed.slice().reverse()) {
+      if (phaseIdx(target) <= phaseIdx(cls.phase)) return;
+      if (target === 'torneo') {
+        if (cls.torneo || cls.phase === 'torneo') continue;
+        startTorneo(cls, { requireFit: true }).then(() => emitSchedule(cls), () => {
+          // not enough robots or no time left: the class simply carries on until the awards
+          const fallback = passed.filter((p) => p !== 'torneo' && phaseIdx(p) > phaseIdx(cls.phase)).pop();
+          if (fallback && !cls.rt.building) setPhase(cls, fallback);
+        });
+        return;
+      }
+      if (target === 'premios' && cls.phase === 'torneo') return;
+      setPhase(cls, target);
+      emitSchedule(cls);
+      return;
     }
   }
 
@@ -510,6 +605,50 @@ export function createServer(opts = {}) {
     return { ok: true };
   });
 
+  route('GET', '/api/clases/:code/horario', ({ params, req }) => {
+    const cls = getClass(params.code);
+    authTeacher(req);
+    return scheduleView(cls);
+  });
+
+  /* Body: { auto?: boolean, times?: { entrenar, desafios, aviso, torneo, premios }, reset?: true }. */
+  route('PUT', '/api/clases/:code/horario', ({ params, req, body }) => {
+    const cls = getClass(params.code);
+    authTeacher(req);
+    const sc = ensureSchedule(cls);
+    if (body.auto !== undefined && typeof body.auto !== 'boolean') fail(400, 'Automático puede ser sí o no.');
+    let times = null;
+    if (body.reset === true) times = { ...DEFAULT_TIMES };
+    else if (body.times !== undefined) {
+      const v = validateTimes(body.times, sc.times);
+      if (!v.ok) fail(400, v.error);
+      times = v.times;
+    }
+    if (times) {
+      sc.times = times;
+      // a step moved into the future will fire again, unless the class is already past it
+      const n = now();
+      for (const p of TIMED) if (atToday(n, times[p]) > n && phaseIdx(p) > phaseIdx(cls.phase)) delete sc.fired[p];
+      if (cls.phase === 'aviso' && sc.auto) {
+        const due = atToday(n, times.torneo);
+        if (due > n) cls.avisoEndsAt = due;
+        emitPhase(cls);
+      }
+    }
+    if (body.auto !== undefined) {
+      if (body.auto && !sc.auto) {
+        // resuming: whatever happened while paused is not replayed step by step; only the step that is due now applies
+        const n = now();
+        for (const p of TIMED) if (atToday(n, sc.times[p]) <= n && phaseIdx(p) <= phaseIdx(cls.phase)) sc.fired[p] = true;
+      }
+      sc.auto = body.auto;
+    }
+    dirty(cls);
+    tickSchedule(cls);
+    emitSchedule(cls);
+    return scheduleView(cls);
+  });
+
   route('POST', '/api/clases/:code/fase', async ({ params, req, body }) => {
     const cls = getClass(params.code);
     authTeacher(req);
@@ -519,6 +658,8 @@ export function createServer(opts = {}) {
     } else if (cls.phase === 'torneo' && cls.torneo && !cls.torneo.matches[cls.torneo.matches.length - 1].settled) {
       fail(409, 'La Copa está en juego. Esperá a que termine.');
     } else setPhase(cls, body.phase);
+    markFired(cls);
+    emitSchedule(cls);
     return { phase: cls.phase, avisoEndsAt: cls.avisoEndsAt };
   });
 
@@ -526,6 +667,8 @@ export function createServer(opts = {}) {
     const cls = getClass(params.code);
     authTeacher(req);
     await startTorneo(cls);
+    markFired(cls);
+    emitSchedule(cls);
     return { status: 201, body: { torneo: torneoView(cls.torneo, now()) } };
   });
 
@@ -788,12 +931,22 @@ export function createServer(opts = {}) {
     }
   }, PING_MS);
   pinger.unref();
+  const ticker = cfg.scheduleTickMs > 0 ? setInterval(() => {
+    try {
+      tickSchedule(active());
+    } catch (err) {
+      if (!cfg.quiet) console.error('schedule tick:', err);
+    }
+  }, cfg.scheduleTickMs) : null;
+  ticker?.unref();
 
   return {
     server,
     store,
     config: cfg,
     activeCode: () => activeCode,
+    /** Runs one timetable check on the active class now (the server does it every few seconds). */
+    tickSchedule: () => tickSchedule(active()),
     listen(port, host = '0.0.0.0') {
       return new Promise((resolve, reject) => {
         server.once('error', reject);
@@ -802,6 +955,7 @@ export function createServer(opts = {}) {
     },
     async close() {
       clearInterval(pinger);
+      if (ticker) clearInterval(ticker);
       for (const cls of store.all()) {
         cls.rt.timers.forEach(clearTimeout);
         for (const c of cls.rt.clients) c.res.end();
