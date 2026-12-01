@@ -47,7 +47,7 @@ try {
   await waitServer();
   browser = await chromium.launch({ executablePath: '/usr/bin/chromium', args: ['--no-sandbox', '--disable-gpu'] });
   const ctx = await browser.newContext({ viewport: { width: 1366, height: 768 } });
-  await ctx.route(/fonts\.(googleapis|gstatic)\.com/, (r) => r.abort());
+  if (!process.env.FONTS) await ctx.route(/fonts\.(googleapis|gstatic)\.com/, (r) => r.abort());
   const page = await ctx.newPage();
   watch(page);
   await page.goto(BASE);
@@ -78,9 +78,53 @@ try {
   check((await mission(page)).id === 'ensenar', 'after naming mission is "Enseñale 5"');
 
   // 3. Entrenar: 5 examples
+  await page.evaluate(() => localStorage.removeItem('olimpiadas-tour-v1')); // the quick visit in step 1 may have started the tour
   await page.click('#mGo');
   await page.waitForSelector('#situCv');
-  await sleep(400);
+  // 3a. first-time tour: the 6 moves are shown one by one, it can be skipped, it never blocks
+  await page.waitForSelector('#v-entrenar[data-tour="on"]', { timeout: 5000 });
+  check(true, 'the first-time tour starts on the first visit with 0 examples');
+  const seenActs = new Set();
+  for (let i = 0; i < 60; i++) {
+    const pv = await page.evaluate(() => ({ a: document.querySelector('#situCv').dataset.pv, f: +document.querySelector('#situCv').dataset.pvFrame || 0 }));
+    if (pv.a) seenActs.add(pv.a);
+    if (pv.a === 'esquivar' && pv.f >= 12 && pv.f <= 24) { await shot(page, 'a-tour'); break; }
+    await sleep(80);
+  }
+  check(seenActs.has('empujar') && seenActs.has('rodear') && seenActs.has('esquivar'), 'the tour walks through the moves in order (' + [...seenActs].join(',') + ')');
+  check((await page.locator('.act:not([disabled])').count()) === 6, 'the tour never disables the action buttons');
+  await page.click('#tourSkip');
+  check((await page.locator('#v-entrenar[data-tour="on"]').count()) === 0, '"Saltar" ends the tour');
+  await sleep(300);
+  check(!(await page.evaluate(() => document.querySelector('#situCv').dataset.pv)), 'no preview keeps running after the tour ends');
+  await shot(page, 'a-scoreboard');
+  const sb = await page.evaluate(() => ({ n: document.querySelectorAll('.scoreboard .sc').length, t: document.querySelector('.scoreboard').textContent }));
+  check(sb.n === 2 && /\d+ %/.test(sb.t) && /\d+ s/.test(sb.t), 'the scoreboard shows battery % and seconds (' + sb.t.replace(/\s+/g, ' ').trim() + ')');
+
+  // 3b. hover each action: the preview plays and the caption changes
+  const caps = new Set();
+  for (const a of ['empujar', 'rodear', 'esquivar', 'centro', 'esperar', 'herramienta']) {
+    await page.hover(`[data-act="${a}"]`);
+    await sleep(350);
+    const f1 = await page.evaluate(() => document.querySelector('#situCv').dataset.pvFrame);
+    await sleep(350);
+    const st = await page.evaluate(() => ({ a: document.querySelector('#situCv').dataset.pv, f: document.querySelector('#situCv').dataset.pvFrame, cap: document.querySelector('#actCap').textContent.trim() }));
+    caps.add(st.cap);
+    check(st.a === a && st.f !== f1 && st.cap.length > 8, `hover ${a}: preview runs (frame ${f1} -> ${st.f}), caption "${st.cap}"`);
+    if (a === 'esquivar' || a === 'centro') { await sleep(150); await shot(page, 'a-preview-' + a); }
+  }
+  check(caps.size === 6, 'six different captions');
+  await page.mouse.move(5, 400);
+  await sleep(300);
+  check(!(await page.evaluate(() => document.querySelector('#situCv').dataset.pv)) && /mouse/.test(await page.locator('#actCap').textContent()), 'leaving the button stops the preview and shows the hint');
+  await page.focus('[data-act="rodear"]');
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Tab');
+  await sleep(300);
+  check((await page.evaluate(() => document.querySelector('#situCv').dataset.pv)) === 'rodear', 'keyboard focus also plays the preview');
+  await page.evaluate(() => document.activeElement.blur());
+  await page.mouse.move(5, 400);
+  await sleep(200);
   await shot(page, '04-entrenar-primera');
   for (let i = 0; i < 5; i++) {
     await page.waitForSelector('.act:not([disabled])');
@@ -112,6 +156,9 @@ try {
   await page.click('#spd');
   await sleep(2500);
   await shot(page, '10-duelo-ronda');
+  const hud = await page.evaluate(() => ({ a: document.querySelector('#batA').textContent.trim(), b: document.querySelector('#batB').textContent.trim(), c: document.querySelector('#clock').textContent }));
+  check(/\d+ %/.test(hud.a) && /\d+ %/.test(hud.b), `the duel HUD shows both batteries (${hud.a} / ${hud.b}) and the clock (${hud.c})`);
+  await shot(page, 'a-duel-hud');
   await page.waitForSelector('.end-overlay', { timeout: 120000 });
   await sleep(700);
   await shot(page, '11-duelo-final');
@@ -122,6 +169,8 @@ try {
   await page.waitForSelector('[data-fix]');
   await sleep(400);
   await shot(page, '12-repeticion');
+  check((await page.locator('#why .scoreboard').count()) === 1, 'the replay key moment shows the battery/time scoreboard');
+  await shot(page, 'a-replay');
   await page.locator('[data-fix]').nth(1).click();
   await sleep(400);
   await shot(page, '13-repeticion-corregida');
@@ -151,7 +200,7 @@ try {
   // 390 px: no horizontal overflow on every tab (and the sheet)
   const state = await ctx.storageState();
   const mctx = await browser.newContext({ viewport: { width: 390, height: 844 }, storageState: state, hasTouch: true });
-  await mctx.route(/fonts\.(googleapis|gstatic)\.com/, (r) => r.abort());
+  if (!process.env.FONTS) await mctx.route(/fonts\.(googleapis|gstatic)\.com/, (r) => r.abort());
   const mp = await mctx.newPage();
   watch(mp);
   await mp.goto(BASE);
@@ -164,7 +213,34 @@ try {
     check(w.sw <= w.cw, `390px no horizontal scroll on ${tab}${extra ? '/' + extra : ''} (${w.sw}/${w.cw})`);
     await shot(mp, `m-${tab}${extra ? '-' + extra : ''}`);
   }
+  // long press on touch: shows the preview and must NOT teach; a normal tap still teaches
   await mp.click('.tab[data-go="entrenar"]');
+  await mp.waitForSelector('.act:not([disabled])');
+  const cdp = await mctx.newCDPSession(mp);
+  await mp.locator('[data-act="esquivar"]').scrollIntoViewIfNeeded();
+  const box = await mp.locator('[data-act="esquivar"]').boundingBox();
+  const px = box.x + box.width / 2, py = box.y + box.height / 2;
+  const touch = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts });
+  const nEx = () => mp.evaluate(() => window.__olimp.App.S.examples.length);
+  const n0 = await nEx();
+  await touch('touchStart', [{ x: px, y: py }]);
+  await sleep(600);
+  const lp = await mp.evaluate(() => document.querySelector('#situCv').dataset.pv);
+  check((await mp.locator('#peek #peekCv').count()) === 1, 'on a phone the long press floats a copy of the situation');
+  await shot(mp, 'a-longpress');
+  await touch('touchEnd', []);
+  await sleep(300);
+  check((await mp.locator('#peek').count()) === 0, 'the floating copy goes away on release');
+  check(lp === 'esquivar' && (await nEx()) === n0, `long press shows the preview (${lp}) without teaching (${n0} -> ${await nEx()})`);
+  await touch('touchStart', [{ x: px, y: py }]);
+  await sleep(80);
+  await touch('touchEnd', []);
+  await sleep(300);
+  check((await nEx()) === n0 + 1, 'a normal tap still teaches');
+  await sleep(1300);
+  const wt = await mp.evaluate(() => ({ sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth }));
+  check(wt.sw <= wt.cw, `390px no horizontal scroll with scoreboard and caption (${wt.sw}/${wt.cw})`);
+  await shot(mp, 'a-m-entrenar');
   await mp.click('#seeBrain');
   await sleep(500);
   const ws = await mp.evaluate(() => ({ sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth }));
