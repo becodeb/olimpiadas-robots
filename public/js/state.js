@@ -13,7 +13,7 @@
       { id: 'entrenar', label: 'Entrenar', icon: 'entrenar' },
       { id: 'ring', label: 'Ring', icon: 'ring' },
       { id: 'album', label: 'Figuritas', icon: 'sticker' },
-      { id: 'clase', label: 'Clase', icon: 'star', hidden: true }, // unused in solo mode
+      { id: 'clase', label: 'Clase', icon: 'people', hidden: true }, // unused in solo mode
     ],
     missions: [], // filled by missions.js (and extended by the class module)
     changeHooks: [],

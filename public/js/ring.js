@@ -235,6 +235,7 @@
     while (this.evIdx < r.events.length && r.events[this.evIdx].t <= this.rt) {
       const e = r.events[this.evIdx++];
       this.seed++;
+      if (this.o.clock && this.rt - e.t > 1) continue; // joined late or tab was asleep: don't replay old noise
       if (e.type === 'impact') {
         if (!calm) { this.hitstop = Math.min(0.12, 0.04 + e.power * 0.002); this.shake = Math.min(14, 4 + e.power * 0.2); }
         this.spawn(e.x, e.y, 16, 1 + e.power / 40);
@@ -271,7 +272,86 @@
       }
     }
   };
+  /* Synced mode (o.clock = seconds since the match started on the server clock): the position is computed
+     from the clock every frame, so joining late or a sleeping tab jump to the right moment. No slow-motion here. */
+  Theater.prototype.tickSync = function (now) {
+    const real = Math.min(0.1, (now - this.last) / 1000);
+    this.last = now;
+    const T = this.o.clock(), rounds = this.rec.rounds;
+    let acc = 0, ri = 0;
+    if (T >= 0) {
+      for (; ri < rounds.length; ri++) {
+        const dur = rounds[ri].t + 3.0;
+        if (T < acc + dur) break;
+        acc += dur;
+      }
+    }
+    if (T < 0) {
+      this.phase = 'intro';
+      this.pt = 0;
+      this.rt = 0;
+    } else if (ri >= rounds.length) {
+      if (!this.done) {
+        this.done = true;
+        this.ri = rounds.length - 1;
+        this.phase = 'outro';
+        this.rt = rounds[this.ri].t;
+        this.pt = 1.7;
+        this.draw();
+        this.stop();
+        if (this.o.onEnd) this.o.onEnd();
+      }
+      return;
+    } else {
+      const r = rounds[ri], local = T - acc;
+      if (ri !== this.ri) {
+        this.ri = ri;
+        this.enterIntro();
+        this.endedRound = -1;
+      }
+      if (local < 1.3) {
+        this.phase = 'intro';
+        this.pt = local;
+        this.rt = 0;
+        if (local > 0.9 && local < 2 && !this.whistled) {
+          this.whistled = true;
+          Snd.whistle();
+          this.say(this.fill(pickLine('start', this.ri), 0), true);
+        }
+      } else if (local < 1.3 + r.t) {
+        this.phase = 'play';
+        this.rt = local - 1.3;
+        this.whistled = true;
+        this.fireEvents();
+        [0, 1].forEach((i) => {
+          const d = lastDecision(r, i, this.rt);
+          if (d && d.conf < 0.35 && this.rt - this.doubtSaid[i] > 6 && this.rt > 2) {
+            this.doubtSaid[i] = this.rt;
+            this.say(this.fill(pickLine('doubt', this.seed++), i));
+          }
+        });
+      } else {
+        this.phase = 'outro';
+        this.rt = r.t;
+        this.pt = local - 1.3 - r.t;
+        this.fireEvents();
+        if (this.endedRound !== this.ri) {
+          this.endedRound = this.ri;
+          if (this.o.onRoundEnd) this.o.onRoundEnd(this.ri, r);
+        }
+      }
+    }
+    this.finishTick(real);
+  };
+  Theater.prototype.finishTick = function (real) {
+    this.shake = Math.max(0, this.shake - real * 30);
+    this.sparks.forEach((s) => { s.x += s.vx * real; s.y += s.vy * real; s.vx *= 0.9; s.vy *= 0.9; s.life -= real; });
+    this.sparks = this.sparks.filter((s) => s.life > 0);
+    this.draw();
+    if (this.o.onHud) this.o.onHud(this);
+  };
   Theater.prototype.tick = function (now) {
+    if (this.o.clock) return this.tickSync(now);
     const real = Math.min(0.05, (now - this.last) / 1000);
     this.last = now;
     const dt = real * this.speed;
@@ -318,11 +398,7 @@
         this.enterIntro();
       }
     }
-    this.shake = Math.max(0, this.shake - real * 30);
-    this.sparks.forEach((s) => { s.x += s.vx * real; s.y += s.vy * real; s.vx *= 0.9; s.vy *= 0.9; s.life -= real; });
-    this.sparks = this.sparks.filter((s) => s.life > 0);
-    this.draw();
-    if (this.o.onHud) this.o.onHud(this);
+    this.finishTick(real);
   };
   Theater.prototype.draw = function () {
     const r = this.round();
@@ -404,49 +480,58 @@
     App.go('ring', { duel: id });
   }
   function playDuel(id) {
-    stopAll();
-    const r = App.opp(id);
     const rec = computeDuel(id);
     const sig = App.sig();
-    R.mode = 'duelo';
     App.last = { oppId: id, rec, sig };
-    const robot = App.S.robot;
-    $('#v-ring').innerHTML = `
-      <div class="duel">
+    playRec(rec, { me: 0, back: () => renderLeague(), backLabel: 'Liga', onEnd: () => finishDuel(id, rec, sig) });
+  }
+  /* Plays any recording in the duel card: the league, a classmate's challenge or a synced live match.
+     o: { me (0|1|-1 for spectators), clock, big, host, back, backLabel, onEnd } */
+  function playRec(rec, o) {
+    stopAll();
+    R.mode = 'duelo';
+    const me = o.me === undefined ? 0 : o.me;
+    const host = o.host || $('#v-ring');
+    host.innerHTML = `
+      <div class="duel ${o.big ? 'big' : ''}">
         <div class="card tape arena-card" id="arenaCard">
           <div class="hud">
-            <div class="hud-side"><canvas id="sbA" aria-hidden="true"></canvas><div class="hud-name"><b>${esc(robot.name)}</b><div class="pips" id="pipsA"><i></i><i></i></div></div></div>
+            <div class="hud-side"><canvas id="sbA" aria-hidden="true"></canvas><div class="hud-name"><b>${esc(rec.names[0])}</b><div class="pips" id="pipsA"><i></i><i></i></div></div></div>
             <div class="clock num" id="clock" aria-label="Tiempo">${C.ROUND_TIME}</div>
-            <div class="hud-side b"><div class="hud-name"><b>${esc(r.name)}</b><div class="pips" id="pipsB"><i></i><i></i></div></div><canvas id="sbB" aria-hidden="true"></canvas></div>
+            <div class="hud-side b"><div class="hud-name"><b>${esc(rec.names[1])}</b><div class="pips" id="pipsB"><i></i><i></i></div></div><canvas id="sbB" aria-hidden="true"></canvas></div>
           </div>
           <div class="arena"><canvas id="ringCv" aria-label="Ring de sumo"></canvas></div>
           <div class="cmt"><span class="mic" aria-hidden="true">${I.svg('mic', 24)}</span><p id="comment">Preparados…</p>
-            <div class="cmt-tools"><button class="btn small ghost" id="toLeague" aria-label="Volver a la liga">${I.svg('back', 18)}Liga</button><button class="btn small ghost" id="spd" aria-pressed="false" aria-label="Velocidad doble">${I.svg('fast', 20)}×2</button><button class="btn small ghost" id="mute" aria-label="Sonido">${I.svg(App.S.sound ? 'soundon' : 'soundoff', 20)}</button></div></div>
+            <div class="cmt-tools">${o.back ? `<button class="btn small ghost" id="toLeague" aria-label="Volver">${I.svg('back', 18)}${esc(o.backLabel || 'Volver')}</button>` : ''}${o.clock ? '' : `<button class="btn small ghost" id="spd" aria-pressed="false" aria-label="Velocidad doble">${I.svg('fast', 20)}×2</button>`}<button class="btn small ghost" id="mute" aria-label="Sonido">${I.svg(App.S.sound ? 'soundon' : 'soundoff', 20)}</button></div></div>
         </div>
       </div>`;
-    D.portrait($('#sbA'), robot, { fit: 26 });
-    D.portrait($('#sbB'), App.rivalEntry(id).look, { fit: 26, heading: Math.PI });
+    D.portrait($('#sbA'), rec.looks[0], { fit: 26 });
+    D.portrait($('#sbB'), rec.looks[1], { fit: 26, heading: Math.PI });
     let lastKey = '';
     const th = new Theater($('#ringCv'), rec, {
-      me: 0,
+      me, clock: o.clock, big: o.big,
       onComment: (t) => { const el = $('#comment'); if (el) { el.textContent = t; App.wiggle(el, 'bounce'); } },
       onHud: (t) => {
         const w = t.winsSoFar();
-        const key = `${Math.ceil(C.ROUND_TIME - t.rt)}|${w}`;
+        const left = Math.max(0, Math.ceil(C.ROUND_TIME - t.rt));
+        const key = `${left}|${w}`;
         if (key === lastKey) return;
         lastKey = key;
-        $('#clock').textContent = Math.max(0, Math.ceil(C.ROUND_TIME - t.rt));
+        const clk = $('#clock');
+        if (!clk) return;
+        clk.textContent = left;
         $$('#pipsA i').forEach((p, i) => p.classList.toggle('on', w[0] > i));
         $$('#pipsB i').forEach((p, i) => p.classList.toggle('on', w[1] > i));
       },
-      onEnd: () => finishDuel(id, rec, sig),
+      onEnd: () => { R.theater = null; if (o.onEnd) o.onEnd(rec); },
     });
     R.theater = th;
     th.start();
-    $('#spd').addEventListener('click', () => {
+    const spd = $('#spd');
+    if (spd) spd.addEventListener('click', () => {
       th.speed = th.speed === 1 ? 2 : 1;
-      $('#spd').setAttribute('aria-pressed', th.speed === 2);
-      $('#spd').classList.toggle('on', th.speed === 2);
+      spd.setAttribute('aria-pressed', th.speed === 2);
+      spd.classList.toggle('on', th.speed === 2);
     });
     $('#mute').addEventListener('click', () => {
       App.S.sound = !App.S.sound;
@@ -454,10 +539,11 @@
       $('#mute').innerHTML = I.svg(App.S.sound ? 'soundon' : 'soundoff', 20);
       App.renderNav();
     });
-    $('#toLeague').addEventListener('click', () => { stopAll(); renderLeague(); });
+    const back = $('#toLeague');
+    if (back) back.addEventListener('click', () => { stopAll(); o.back(); });
+    return th;
   }
   function finishDuel(id, rec, sig) {
-    R.theater = null;
     const S = App.S;
     const w = rec.winner === 0 ? 1 : rec.winner === 1 ? -1 : 0;
     const lg = (S.league[id] = S.league[id] || { attempts: [] });
@@ -514,7 +600,7 @@
       if (!App.last || App.last.oppId !== id) App.last = { oppId: id, rec: computeDuel(id), sig: App.sig() };
       App.go('ring', { replay: true });
     },
-    Theater, drawArena, sample, botsAt, computeDuel,
+    Theater, drawArena, sample, botsAt, computeDuel, playRec, openReplay,
     /* Class mode plugs in here: play a recording that came from the server. */
     playRecording(rec, o) {
       stopAll();
@@ -525,14 +611,15 @@
     stopAll();
     R.mode = 'repe';
     const rec = last.rec;
-    let round = rec.rounds.findIndex((r) => r.winner === 1);
+    const me = last.me || 0;
+    let round = rec.rounds.findIndex((r) => r.winner === 1 - me);
     if (round < 0) round = 0;
-    R.rep = { last, rec, round, t: 0, playing: false, sel: null, fixed: {}, note: '' };
+    R.rep = { last, rec, me, round, t: 0, playing: false, sel: null, fixed: {}, note: '' };
     selectKey();
     renderReplay();
   }
   function selectKey() {
-    const rep = R.rep, d = keyMoment(rep.rec.rounds[rep.round], 0);
+    const rep = R.rep, d = keyMoment(rep.rec.rounds[rep.round], rep.me);
     rep.sel = d;
     rep.t = d ? d.t : 0;
   }
@@ -540,7 +627,8 @@
   const EV_NAME = { impact: 'choque', lift: 'pala', grab: 'pinza', burst: 'embestida', fall: 'se cae', timeout: 'tiempo' };
   function renderReplay() {
     const rep = R.rep, rec = rep.rec, r = rec.rounds[rep.round], T = r.t || C.ROUND_TIME;
-    const mine = r.decisions.filter((d) => d.who === 0);
+    const me = rep.me;
+    const mine = r.decisions.filter((d) => d.who === me);
     const segs = mine.map((d, i) => {
       const t2 = i + 1 < mine.length ? mine[i + 1].t : T;
       return `<div class="seg ${d.conf < 0.5 ? 'doubt' : ''}" style="left:${(d.t / T) * 100}%;width:${((t2 - d.t) / T) * 100 + 0.3}%;background:${C.ACT[d.action].color}"></div>`;
@@ -549,13 +637,13 @@
     $('#v-ring').innerHTML = `
       <div class="replay">
         <div class="card tape arena-card">
-          <div class="rounds">${rec.rounds.map((x, i) => `<button class="pill ${i === rep.round ? 'on' : ''}" data-round="${i}" aria-label="Ronda ${i + 1}: ${x.winner === 0 ? 'ganaste' : x.winner === 1 ? 'perdiste' : 'empate'}">R${i + 1} <b>${x.winner === 0 ? 'G' : x.winner === 1 ? 'P' : 'E'}</b></button>`).join('')}</div>
+          <div class="rounds">${rec.rounds.map((x, i) => `<button class="pill ${i === rep.round ? 'on' : ''}" data-round="${i}" aria-label="Ronda ${i + 1}: ${x.winner === me ? 'ganaste' : x.winner === 1 - me ? 'perdiste' : 'empate'}">R${i + 1} <b>${x.winner === me ? 'G' : x.winner === 1 - me ? 'P' : 'E'}</b></button>`).join('')}</div>
           <div class="arena"><canvas id="repCv" aria-label="Repetición del duelo"></canvas></div>
           <div class="transport"><button class="btn small" id="repPlay" aria-label="${rep.playing ? 'Pausa' : 'Reproducir'}">${I.svg(rep.playing ? 'pause' : 'play', 22)}</button>
             <div class="pencil" id="tl" role="slider" tabindex="0" aria-label="Línea de tiempo" aria-valuemin="0" aria-valuemax="${Math.round(T)}" aria-valuenow="${Math.round(rep.t)}"><div class="track">${segs}</div>${marks}<div class="head" id="tlHead" style="left:${(rep.t / T) * 100}%"></div></div></div>
         </div>
         <div class="card why-card" id="why"></div>
-        <button class="link back" id="toLeague">${I.svg('back', 18)}Liga</button>
+        <button class="link back" id="toLeague">${I.svg('back', 18)}${esc(rep.last.backLabel || 'Liga')}</button>
       </div>`;
     drawRep();
     renderWhy();
@@ -590,11 +678,11 @@
       }
     });
     $('#repPlay').addEventListener('click', () => togglePlay(T, mine));
-    $('#toLeague').addEventListener('click', () => { stopAll(); renderLeague(); });
+    $('#toLeague').addEventListener('click', () => { stopAll(); if (rep.last.back) rep.last.back(); else renderLeague(); });
   }
   function drawRep() {
     const rep = R.rep, r = rep.rec.rounds[rep.round];
-    drawArena($('#repCv'), botsAt(rep.rec, r, rep.t, 0), {});
+    drawArena($('#repCv'), botsAt(rep.rec, r, rep.t, rep.me), {});
   }
   function moveHead() {
     const rep = R.rep, T = rep.rec.rounds[rep.round].t || C.ROUND_TIME, hd = $('#tlHead');
@@ -630,10 +718,10 @@
     R.raf = requestAnimationFrame(step);
   }
   function renderWhy() {
-    const rep = R.rep, d = rep.sel, S = App.S, tool = rep.rec.looks[0].herramienta, why = $('#why');
+    const rep = R.rep, d = rep.sel, S = App.S, tool = rep.rec.looks[rep.me].herramienta, why = $('#why');
     if (!why) return;
     if (!d) { why.innerHTML = '<p class="muted">Tocá un momento de la línea.</p>'; return; }
-    const mask = C.visibleMask(rep.rec.looks[0].sensores || []);
+    const mask = C.visibleMask(rep.rec.looks[rep.me].sensores || []);
     const key = rep.round + ':' + d.t;
     const fixed = rep.fixed[key];
     const full = S.examples.length >= C.BUDGET;
@@ -659,7 +747,7 @@
     const ok = $('#okFine');
     if (ok) ok.addEventListener('click', () => { rep.fixed[key] = 'ok'; S.flags.corregido = true; App.Snd.click(); renderWhyOk(key); App.changed(); });
     const rm = $('#rematch');
-    if (rm) rm.addEventListener('click', () => startDuel(rep.last.oppId));
+    if (rm) rm.addEventListener('click', () => rematch(rep));
     const fo = $('#fullOpen');
     if (fo) fo.addEventListener('click', () => App.openBrain('ejemplos'));
   }
@@ -667,7 +755,11 @@
     const rep = R.rep, why = $('#why');
     delete rep.fixed[key];
     why.innerHTML = `<div class="note ok"><b>¡Bien!</b> Entonces no cambiamos nada.</div><div class="row"><button class="btn go big" id="rematch">¡Revancha!</button></div>`;
-    $('#rematch').addEventListener('click', () => startDuel(rep.last.oppId));
+    $('#rematch').addEventListener('click', () => rematch(rep));
+  }
+  function rematch(rep) {
+    if (rep.last.rematch) rep.last.rematch();
+    else startDuel(rep.last.oppId);
   }
   function fix(a) {
     const rep = R.rep, d = rep.sel, S = App.S, m = App.model();
@@ -700,6 +792,7 @@
   App.views.ring = {
     render(arg) {
       if (arg && arg.duel) return playDuel(arg.duel);
+      if (arg && arg.rec) return playRec(arg.rec, arg);
       if (arg && arg.replay && App.last) return openReplay(App.last);
       stopAll();
       renderLeague();

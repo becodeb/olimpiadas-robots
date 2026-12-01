@@ -89,8 +89,8 @@
           ? `<div class="slot got tilt${i % 5}" data-sticker="${s.id}">${art(s)}<span class="s-name">${esc(s.name)}</span></div>`
           : `<div class="slot empty" aria-label="Figurita sin conseguir: ${esc(s.name)}">${art(s)}<span class="s-name">${esc(s.name)}</span></div>`).join('')}
       </div>
-      <h3 class="sec-title">Premios de la clase</h3>
-      <div class="awards">${AWARDS.map((a) => `<div class="card award">${medal(a[1])}<b>${a[0]}</b><span class="small muted">${a[2]}</span></div>`).join('')}</div>
+      ${App.mode === 'clase' ? (App.Net.awardsHTML ? App.Net.awardsHTML() : '') : `<h3 class="sec-title">Premios de la clase</h3>
+      <div class="awards">${AWARDS.map((a) => `<div class="card award">${medal(a[1])}<b>${a[0]}</b><span class="small muted">${a[2]}</span></div>`).join('')}</div>`}
       <div class="card tape trophy">
         <canvas id="trophyCv" aria-label="Tu robot"></canvas>
         <div class="stack">

@@ -11,7 +11,7 @@
   function rivalMission(id) {
     const name = App.opp(id).name;
     return {
-      id: 'ganar-' + id, modes: ['solo'],
+      id: 'ganar-' + id, modes: ['solo', 'clase'],
       text: () => {
         if (!lost(id)) return 'Ganale a ' + name;
         return lastAttempt(id).sig !== App.sig() ? '¡Probá la revancha!' : 'Enseñale qué hacer y revancha';
@@ -28,22 +28,24 @@
     };
   }
   App.missions.push(
-    { id: 'piezas', modes: ['solo'], text: () => 'Elegí las piezas de tu robot', btn: () => (App.view === 'taller' ? '¡Listo!' : 'Al Taller'), act: () => (App.view === 'taller' ? App.Taller.finish() : App.go('taller', 'piezas')), done: () => !!App.S.flags.listo },
+    { id: 'piezas', modes: ['solo', 'clase'], text: () => 'Elegí las piezas de tu robot', btn: () => (App.view === 'taller' ? '¡Listo!' : 'Al Taller'), act: () => (App.view === 'taller' ? App.Taller.finish() : App.go('taller', 'piezas')), done: () => !!App.S.flags.listo },
     {
-      id: 'pintar', modes: ['solo'], text: () => 'Pintalo y ponele nombre', btn: () => 'Pintar',
+      id: 'pintar', modes: ['solo', 'clase'], text: () => 'Pintalo y ponele nombre', btn: () => 'Pintar',
       act: () => App.go('taller', 'pintar'), done: () => !!(App.S.flags.pintado || App.S.flags.pintarSkip),
       skip: { label: 'después', act: () => { App.S.flags.pintarSkip = true; App.changed(); } },
     },
-    { id: 'ensenar', modes: ['solo'], text: () => 'Enseñale 5 jugadas', btn: () => 'Entrenar', act: () => App.go('entrenar'), done: () => !!App.S.flags.ex5, prog: () => ({ n: Math.min(5, App.S.stats.taught), max: 5 }) },
-    { id: 'chispa', modes: ['solo'], text: () => 'Probalo contra Chispa', btn: () => '¡Al ring!', act: () => App.Ring.startDuel('chispa'), done: () => !!(App.S.league.chispa && App.S.league.chispa.attempts.length) },
-    { id: 'corregir', modes: ['solo'], text: () => 'Mirá por qué hizo eso y corregilo', btn: () => 'Ver y corregir', act: () => App.Ring.openReplayFor('chispa'), done: () => !!App.S.flags.corregido },
+    { id: 'ensenar', modes: ['solo', 'clase'], text: () => 'Enseñale 5 jugadas', btn: () => 'Entrenar', act: () => App.go('entrenar'), done: () => !!App.S.flags.ex5, prog: () => ({ n: Math.min(5, App.S.stats.taught), max: 5 }) },
+    { id: 'chispa', modes: ['solo', 'clase'], text: () => 'Probalo contra Chispa', btn: () => '¡Al ring!', act: () => App.Ring.startDuel('chispa'), done: () => !!(App.S.league.chispa && App.S.league.chispa.attempts.length) },
+    { id: 'corregir', modes: ['solo', 'clase'], text: () => 'Mirá por qué hizo eso y corregilo', btn: () => 'Ver y corregir', act: () => App.Ring.openReplayFor('chispa'), done: () => !!App.S.flags.corregido },
     ...RIVAL_IDS.map(rivalMission),
-    { id: 'figuritas', modes: ['solo'], text: () => '¡Ganaste la liga! Mirá tus figuritas', btn: () => 'Figuritas', act: () => App.go('album'), done: () => !!App.S.flags.albumSeen },
-    { id: 'fin', modes: ['solo'], text: () => 'Seguí mejorando tu robot', btn: () => 'Entrenar', act: () => App.go('entrenar'), done: () => false },
+    { id: 'figuritas', modes: ['solo', 'clase'], text: () => '¡Ganaste la liga! Mirá tus figuritas', btn: () => 'Figuritas', act: () => App.go('album'), done: () => !!App.S.flags.albumSeen },
+    { id: 'fin', modes: ['solo', 'clase'], text: () => 'Seguí mejorando tu robot', btn: () => 'Entrenar', act: () => App.go('entrenar'), done: () => false },
   );
 
   const active = () => App.missions.filter((m) => !m.modes || m.modes.includes(App.mode));
   App.currentMission = function () {
+    const ov = App.missionOverride && App.missionOverride();
+    if (ov) return ov;
     const list = active();
     return list.find((m) => !m.done()) || list[list.length - 1];
   };
@@ -61,7 +63,7 @@
       <canvas class="m-bot" id="mBot" aria-hidden="true"></canvas>
       <div class="m-body">
         <div class="m-text">${esc(m.text())}${prog ? ` <span class="m-count">${prog.n}/${prog.max}</span>` : ''}</div>
-        <div class="m-dots" aria-label="Misión ${idx + 1} de ${list.length - 1}">${list.slice(0, -1).map((x, i) => `<i class="${i < idx ? 'on' : i === idx ? 'now' : ''}"></i>`).join('')}</div>
+        ${idx < 0 ? '' : `<div class="m-dots" aria-label="Misión ${idx + 1} de ${list.length - 1}">${list.slice(0, -1).map((x, i) => `<i class="${i < idx ? 'on' : i === idx ? 'now' : ''}"></i>`).join('')}</div>`}
       </div>
       <div class="m-actions">
         <button class="btn go big wiggle" id="mGo">${esc(m.btn())}</button>
