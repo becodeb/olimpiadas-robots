@@ -36,16 +36,48 @@
     },
     { id: 'ensenar', modes: ['solo', 'clase'], text: () => 'Enseñale 5 jugadas', btn: () => 'Entrenar', act: () => App.go('entrenar'), done: () => !!App.S.flags.ex5, prog: () => ({ n: Math.min(5, App.S.stats.taught), max: 5 }) },
     { id: 'chispa', modes: ['solo', 'clase'], text: () => 'Probalo contra Chispa', btn: () => '¡Al ring!', act: () => App.Ring.startDuel('chispa'), done: () => !!(App.S.league.chispa && App.S.league.chispa.attempts.length) },
-    { id: 'corregir', modes: ['solo', 'clase'], text: () => 'Mirá por qué hizo eso y corregilo', btn: () => 'Ver y corregir', act: () => App.Ring.openReplayFor('chispa'), done: () => !!App.S.flags.corregido },
     ...RIVAL_IDS.map(rivalMission),
     { id: 'figuritas', modes: ['solo', 'clase'], text: () => '¡Ganaste la liga! Mirá tus figuritas', btn: () => 'Figuritas', act: () => App.go('album'), done: () => !!App.S.flags.albumSeen },
     { id: 'fin', modes: ['solo', 'clase'], text: () => 'Seguí mejorando tu robot', btn: () => 'Entrenar', act: () => App.go('entrenar'), done: () => false },
   );
 
   const active = () => App.missions.filter((m) => !m.modes || m.modes.includes(App.mode));
+
+  /* Correcting is ALWAYS possible ("Ver por qué" after any fight), but it only becomes THE mission after a lost duel
+     or a lost round. A clean win celebrates and moves on. flags.pendingFix = { opp, name, fixed } lives from the lost
+     fight until the next fight against anybody (league, classmate or Copa replay alike). */
+  App.setPendingFix = function (lostAny, opp, name) {
+    App.S.flags.pendingFix = lostAny ? { opp, name, fixed: false } : null;
+  };
+  App.markFixed = function () {
+    const pf = App.S.flags.pendingFix;
+    if (pf) pf.fixed = true;
+  };
+  function pendingFixMission() {
+    const pf = App.S.flags.pendingFix;
+    if (!pf) return null;
+    const drop = () => { App.S.flags.pendingFix = null; App.changed(); };
+    return {
+      id: 'corregir', modes: ['solo', 'clase'],
+      text: () => (pf.fixed ? '¡Probá la revancha con ' + pf.name + '!' : 'Mirá por qué perdió y corregilo'),
+      btn: () => (pf.fixed ? '¡Revancha!' : 'Ver y corregir'),
+      act: () => {
+        if (pf.fixed) {
+          if (App.opp(pf.opp)) return App.Ring.startDuel(pf.opp);
+          if (App.last && App.last.rematch) return App.last.rematch();
+          return drop();
+        }
+        if (App.opp(pf.opp) ? !App.S.examples.length : !(App.last && App.last.rec && App.last.oppId === pf.opp)) return drop(); // nothing left to look at
+        App.Ring.openReplayFor(pf.opp);
+      },
+      done: () => false,
+    };
+  }
   App.currentMission = function () {
     const ov = App.missionOverride && App.missionOverride();
     if (ov) return ov;
+    const pf = pendingFixMission();
+    if (pf) return pf;
     const list = active();
     return list.find((m) => !m.done()) || list[list.length - 1];
   };

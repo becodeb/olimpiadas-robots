@@ -351,9 +351,20 @@
       ctx.stroke();
       ctx.lineWidth = lw * 0.9;
     };
+    /* tired: the same eye with a heavy lid over its front half, like the sleepy face */
+    const sleepyEye = (cx, cy, r) => {
+      eye(cx, cy, r);
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, -Math.PI / 2, Math.PI / 2);
+      ctx.closePath();
+      ctx.fillStyle = INK;
+      ctx.fill();
+      ctx.stroke();
+    };
     const drawEyes = (cx, cy, r) => {
       if (mood === 'happy') caret(cx, cy, r);
       else if (mood === 'ko') xEye(cx, cy, r);
+      else if (mood === 'tired') sleepyEye(cx, cy, r);
       else eye(cx, cy, r);
     };
 
@@ -362,7 +373,7 @@
       ctx.fillStyle = INK;
       ctx.fill();
       ctx.stroke();
-      ctx.strokeStyle = mood === 'doubt' ? '#FFC53D' : mood === 'ko' ? '#E5484D' : '#5EF2FF';
+      ctx.strokeStyle = mood === 'doubt' || mood === 'tired' ? '#FFC53D' : mood === 'ko' ? '#E5484D' : '#5EF2FF';
       ctx.lineWidth = lw * 1.2;
       ctx.beginPath();
       if (mood === 'happy') {
@@ -403,7 +414,7 @@
         ctx.fillStyle = INK;
         ctx.fill();
       }
-      if (face === 'decidido' || mood === 'angry') {
+      if ((face === 'decidido' && mood !== 'tired') || mood === 'angry') {
         ctx.lineWidth = lw * 1.4;
         ctx.beginPath();
         ctx.moveTo(ex + 2.1, -ey - 1.6);
@@ -422,7 +433,7 @@
         ctx.quadraticCurveTo(-0.4, -0.6, -1.2, 0);
         ctx.quadraticCurveTo(-2, 0.6, -1.2, 1.6);
         ctx.stroke();
-      } else if (mood === 'ko' || mood === 'sad') {
+      } else if (mood === 'ko' || mood === 'sad' || mood === 'tired') {
         ctx.arc(-2.4, 0, 1.6, -0.9, 0.9);
         ctx.stroke();
       } else if (mood === 'happy' || face === 'feliz' || face === 'picaro') {

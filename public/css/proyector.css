@@ -188,3 +188,10 @@ body.proj h1, body.proj h2 { font-family: var(--f-display); font-weight: 400; ma
 
 #drawer .dr-demo { display: flex; align-items: center; justify-content: center; gap: .5rem; margin-top: .5rem; font-size: 1.35rem; text-decoration: none; }
 #drawer .dr-note { margin: .4rem 0 0; font-size: 1rem; color: var(--ink-2); }
+
+/* side batteries in the big live match */
+#pjStage .arena-row { grid-template-columns: 5.6rem minmax(0, 1fr) 5.6rem; gap: .3rem; }
+#pjStage .sb-pct { font-size: 2.6rem; }
+#pjStage .sb-svg { max-width: 5rem; }
+#pjStage .sb-bolt { height: 2.6rem; }
+#pjStage .sb-bolt svg { width: 2.4rem; height: 2.4rem; }

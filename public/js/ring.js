@@ -20,6 +20,8 @@
     fall_solo_nosensor: ['¡{X} se cayó solo! Sin sensor de borde no ve el precipicio.'],
     fall_solo: ['¡{X} se cayó solito! Nadie le enseñó qué hacer en el borde.', '¡Ups! {X} se fue del ring sin que lo toquen.'],
     timeout: ['¡Tiempo! Gana el que quedó más cerca del centro.'],
+    lowbat: ['¡A {X} se le está acabando la pila!', '¡Cuidado! {X} casi no tiene pila.', '¡{X} se está quedando sin pila!'],
+    nobat: ['¡{X} se quedó sin pila!', '¡Sin pila! {X} casi no se mueve.'],
     doubt: ['{X} duda… se nota que nadie le enseñó esto.', 'A {X} le tiembla el cerebro: no sabe qué hacer acá.'],
   };
   const pickLine = (key, seed) => COMMENTS[key][Math.abs(seed) % COMMENTS[key].length];
@@ -46,21 +48,29 @@
     for (const x of r.decisions) { if (x.who === who && x.t <= t) d = x; else if (x.t > t) break; }
     return d;
   }
-  /* Battery of robot `who` at time t, read from its decisions (they already carry it as feature 6). */
+  /* Battery of robot `who` at time t, read from its decisions (they already carry it as feature 6, every 0.3 s) and
+     eased linearly toward the next one so the bars drain smoothly. */
   function batAt(r, who, t) {
-    let d = lastDecision(r, who, t);
-    if (!d) d = r.decisions.find((x) => x.who === who);
-    return d ? d.f[C.FI.bat] : 1;
+    let d = null, nx = null;
+    for (const x of r.decisions) { if (x.who !== who) continue; if (x.t <= t) d = x; else { nx = x; break; } }
+    if (!d) d = nx;
+    if (!d) return 1;
+    const v = d.f[C.FI.bat];
+    if (!nx || nx === d) return v;
+    return v + (nx.f[C.FI.bat] - v) * Math.max(0, Math.min(1, (t - d.t) / (nx.t - d.t)));
   }
+  const LOW = C.BATTERY.low;
+  const batColor = (v) => (v < LOW ? '#E5484D' : v < 0.45 ? '#FFC53D' : '#30A46C');
   function botsAt(rec, r, t, meIdx) {
     const s = sample(r, t);
     return [0, 1].map((i) => {
-      const b = i ? s.b : s.a, o = i ? s.a : s.b, d = lastDecision(r, i, t);
+      const b = i ? s.b : s.a, o = i ? s.a : s.b, d = lastDecision(r, i, t), bat = batAt(r, i, t);
       const action = d ? d.action : null, conf = d ? d.conf : 0;
       return {
         look: rec.looks[i], x: b.x, y: b.y, h: b.h, fallT: b.fall, lift: b.fl & 1, grab: o.fl & 2,
         action, conf, tool: rec.looks[i].herramienta, name: rec.names[i], me: i === meIdx,
-        mood: b.fall > 0 ? 'ko' : action && conf < 0.4 ? 'doubt' : action === 'empujar' || action === 'herramienta' ? 'angry' : 'neutral',
+        bat, tired: bat < LOW,
+        mood: b.fall > 0 ? 'ko' : bat < LOW ? 'tired' : action && conf < 0.4 ? 'doubt' : action === 'empujar' || action === 'herramienta' ? 'angry' : 'neutral',
       };
     });
   }
@@ -102,12 +112,29 @@
     bots.forEach((b) => {
       if (b.fallT) return;
       const x = cx + b.x * k;
+      // a small battery floats above each robot: red and blinking when it is nearly empty
+      const bw = Math.max(26, k * 9), bh = bw * 0.42, by0 = cy + b.y * k - 12.5 * k - bh;
+      const blink = b.bat < LOW && Math.floor(performance.now() / 280) % 2 === 0;
+      if (!(b.bat < LOW) || !blink) {
+        ctx.lineWidth = 2.4;
+        ctx.strokeStyle = b.bat < LOW ? '#E5484D' : D.INK;
+        ctx.fillStyle = '#FFFFFF';
+        D.rr(ctx, x - bw / 2, by0, bw, bh, bh * 0.3);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = batColor(b.bat);
+        const iw = Math.max(0, (bw - 5) * Math.max(0.04, b.bat));
+        D.rr(ctx, x - bw / 2 + 2.5, by0 + 2.5, iw, bh - 5, Math.max(1, (bh - 5) * 0.3));
+        ctx.fill();
+        ctx.fillStyle = D.INK;
+        ctx.fillRect(x + bw / 2, by0 + bh * 0.3, 2.6, bh * 0.4);
+      }
       if (b.action) {
         const A = C.ACT[b.action], q = b.conf < 0.4;
         const txt = `${q ? '¿' : ''}${C.actionLabel(b.action, b.tool)}${q ? '?' : '!'} ${pct(b.conf)} %`;
         ctx.font = `${fs}px ${D.FONT_D}`;
         const tw = ctx.measureText(txt).width + fs * 0.9, th = fs * 1.35;
-        const y = cy + b.y * k - 15 * k - th / 2;
+        const y = cy + b.y * k - 15 * k - th / 2 - bh - 4;
         const bx = Math.min(w - tw - 4, Math.max(4, x - tw / 2));
         let by = Math.max(4, y - th / 2);
         placed.forEach((p) => { if (bx < p.x + p.w && bx + tw > p.x && by < p.y + p.h && by + th > p.y) by = p.y - th - 6; });
@@ -170,6 +197,46 @@
         ctx.fillText(fx.banner.sub, 0, bf * 0.55);
       }
       ctx.restore();
+    }
+  }
+
+  /* ---------- batteries: a tall one on each side of the ring (a bar under the name on narrow screens) ---------- */
+  function sideBatHTML(side, name) {
+    return `<div class="sidebat ${side}" id="sbat${side}" role="img" aria-label="Pila de ${esc(name)}">
+      <b class="sb-pct num" id="sbp${side}">100 %</b>
+      <svg class="sb-svg" viewBox="0 0 52 210" aria-hidden="true">
+        <path class="sb-bg" d="M6.5 28.4 Q26 27 45.5 28.2 Q46.6 114 45.6 201.6 Q26 203 6.4 201.8 Q5.4 115 6.5 28.4 Z"/>
+        <clipPath id="sbc${side}"><path d="M8.5 29.5 L44 28.5 L44.5 200 L8 201 Z"/></clipPath>
+        <g clip-path="url(#sbc${side})"><rect class="sb-fill" id="sbf${side}" x="2" y="24" width="48" height="180"/></g>
+        <path class="sb-ticks" d="M9 78 L43 77.4 M8.6 127 L43.4 127.6 M9 165 L43 164.6"/>
+        <path class="sb-shell" d="M6.5 28.4 Q26 27 45.5 28.2 Q46.6 114 45.6 201.6 Q26 203 6.4 201.8 Q5.4 115 6.5 28.4 Z"/>
+        <path class="sb-cap" d="M18 28 L18.4 16.6 Q26 15.2 33.6 16.6 L34 28"/>
+      </svg>
+      <span class="sb-bolt" id="sbb${side}" style="visibility:hidden">${I.svg('boltx', 38)}</span>
+    </div>`;
+  }
+  function hBarHTML(side) {
+    return `<div class="hbat" id="hbat${side}" aria-hidden="true"><i class="hb-fill" id="hbf${side}"></i><b class="num" id="hbp${side}">100 %</b></div>`;
+  }
+  function paintBat(host, side, v) {
+    const low = v < LOW, empty = v < 0.02, col = batColor(v), pct = Math.round(v * 100);
+    const q = (id) => host.querySelector(id);
+    const box = q('#sbat' + side), hb = q('#hbat' + side);
+    if (box) {
+      box.classList.toggle('low', low);
+      box.classList.toggle('empty', empty);
+      const f = q('#sbf' + side);
+      f.style.transform = `scaleY(${Math.max(0.0001, v)})`;
+      f.style.fill = col;
+      q('#sbp' + side).textContent = pct + ' %';
+      q('#sbb' + side).style.visibility = low ? 'visible' : 'hidden';
+    }
+    if (hb) {
+      hb.classList.toggle('low', low);
+      const f = q('#hbf' + side);
+      f.style.width = pct + '%';
+      f.style.background = col;
+      q('#hbp' + side).textContent = pct + ' %';
     }
   }
 
@@ -272,6 +339,9 @@
         if (e.cause === 'ole') Snd.ole();
         Snd.fall();
         this.say(this.fill(pickLine(key, this.seed), e.who), true);
+      } else if (e.type === 'lowbat' || e.type === 'nobat') {
+        Snd.doubt();
+        this.say(this.fill(pickLine(e.type, this.seed), e.who), true);
       } else if (e.type === 'timeout') {
         Snd.whistle();
         this.say(pickLine('timeout', 0), true);
@@ -460,7 +530,7 @@
       <div class="figu-top"><span class="figu-n">N.º ${i + 1}</span>${ts ? `<span class="stamp-style" style="--sc:${C.STYLES[ts].color}">${C.STYLES[ts].name}</span>` : '<span class="stamp-style" style="--sc:#8E4EC6">Práctica</span>'}</div>
       <div class="figu-art"><canvas data-rival="${r.id}" aria-hidden="true"></canvas></div>
       <h3>${esc(r.name)}</h3>
-      ${sc ? `<ul class="scout">${sc.facts.map((f) => `<li><span class="cond">${I.svg(f.icon, 20)}${f.word}</span><span class="arr">→</span>${App.actChip(f.action, r.spec.herramienta)}</li>`).join('')}</ul>` : '<p class="scout-note">Solo se planta.</p>'}
+      ${sc ? `<ul class="scout">${sc.facts.map((f) => `<li><span class="cond">${I.svg(f.icon, 20)}${f.word}</span><span class="arr">→</span>${App.actChip(f.action, r.spec.herramienta)}</li>`).join('')}</ul>` : '<p class="scout-note">Espera y esquiva. ¡No te tires de cabeza!</p>'}
       <div class="figu-foot"><span class="stamps">${stamps || '<span class="muted">sin duelos</span>'}</span>
       <button class="btn ${next ? 'go' : ''}" data-duel="${r.id}" aria-label="Desafiar a ${esc(r.name)}">Desafiar</button></div>
       ${won && r.id !== 'chispa' ? '<div class="stamp-won" aria-label="Ganado">¡GANADO!</div>' : ''}
@@ -503,11 +573,11 @@
       <div class="duel ${o.big ? 'big' : ''}">
         <div class="card tape arena-card" id="arenaCard">
           <div class="hud">
-            <div class="hud-side"><canvas id="sbA" aria-hidden="true"></canvas><div class="hud-name"><b>${esc(rec.names[0])}</b><div class="hud-line"><div class="pips" id="pipsA"><i></i><i></i></div><span class="hud-bat" id="batA"></span></div></div></div>
+            <div class="hud-side"><canvas id="sbA" aria-hidden="true"></canvas><div class="hud-name"><b>${esc(rec.names[0])}</b><div class="hud-line"><div class="pips" id="pipsA"><i></i><i></i></div></div>${hBarHTML('A')}</div></div>
             <div class="clock num" id="clock" aria-label="Tiempo">${C.ROUND_TIME}</div>
-            <div class="hud-side b"><div class="hud-name"><b>${esc(rec.names[1])}</b><div class="hud-line"><span class="hud-bat" id="batB"></span><div class="pips" id="pipsB"><i></i><i></i></div></div></div><canvas id="sbB" aria-hidden="true"></canvas></div>
+            <div class="hud-side b"><div class="hud-name"><b>${esc(rec.names[1])}</b><div class="hud-line"><div class="pips" id="pipsB"><i></i><i></i></div></div>${hBarHTML('B')}</div><canvas id="sbB" aria-hidden="true"></canvas></div>
           </div>
-          <div class="arena"><canvas id="ringCv" aria-label="Ring de sumo"></canvas></div>
+          <div class="arena-row">${sideBatHTML('A', rec.names[0])}<div class="arena"><canvas id="ringCv" aria-label="Ring de sumo"></canvas></div>${sideBatHTML('B', rec.names[1])}</div>
           <div class="cmt"><span class="mic" aria-hidden="true">${I.svg('mic', 24)}</span><p id="comment">Preparados…</p>
             <div class="cmt-tools">${o.back ? `<button class="btn small ghost" id="toLeague" aria-label="Volver">${I.svg('back', 18)}${esc(o.backLabel || 'Volver')}</button>` : ''}${o.clock ? '' : `<button class="btn small ghost" id="spd" aria-pressed="false" aria-label="Velocidad doble">${I.svg('fast', 20)}×2</button>`}<button class="btn small ghost" id="mute" aria-label="Sonido">${I.svg(App.S.sound ? 'soundon' : 'soundoff', 20)}</button></div></div>
         </div>
@@ -522,7 +592,7 @@
         const w = t.winsSoFar();
         const left = Math.max(0, Math.ceil(C.ROUND_TIME - t.rt));
         const bats = [batAt(t.round(), 0, t.rt), batAt(t.round(), 1, t.rt)];
-        const key = `${left}|${w}|${bats.map((b) => Math.round(b * 100))}`;
+        const key = `${left}|${w}|${bats.map((b) => Math.round(b * 100))}|${bats.map((b) => b < LOW)}`;
         if (key === lastKey) return;
         lastKey = key;
         const clk = $h('#clock');
@@ -530,10 +600,7 @@
         clk.textContent = left;
         $$h('#pipsA i').forEach((p, i) => p.classList.toggle('on', w[0] > i));
         $$h('#pipsB i').forEach((p, i) => p.classList.toggle('on', w[1] > i));
-        ['A', 'B'].forEach((k, i) => {
-          const el = $h('#bat' + k);
-          if (el) el.innerHTML = `${I.bigBattery(bats[i], 24)}<span class="num">${Math.round(bats[i] * 100)} %</span>`;
-        });
+        ['A', 'B'].forEach((k, i) => paintBat(host, k, bats[i]));
       },
       onEnd: () => { R.theater = null; if (o.onEnd) o.onEnd(rec); },
     });
@@ -562,7 +629,10 @@
     const prev = lg.attempts[lg.attempts.length - 1];
     const same = !!prev && prev.sig === sig;
     if (w === 1 && lg.attempts.some((a) => a.w !== 1)) S.flags.revancha = true;
-    lg.attempts.push({ w, score: rec.wins.slice(), sig, n: S.examples.length });
+    const lostRounds = rec.rounds.filter((r) => r.winner === 1).length;
+    lg.attempts.push({ w, score: rec.wins.slice(), sig, n: S.examples.length, lr: lostRounds });
+    const clean = w === 1 && !lostRounds; // a clean win celebrates and moves on; anything else is worth a look
+    App.setPendingFix(!clean, id, rec.names[1]);
     S.history.push({ opp: id, w, n: S.examples.length });
     rec.rounds.forEach((r) => {
       if (r.winner === 0 && r.cause === 'ole') S.flags.ole = true;
@@ -585,14 +655,18 @@
       <div class="stamp-res ${w === 1 ? 'win' : w === -1 ? 'lose' : 'tie'}" role="status">${label}</div>
       <div class="score num">${rec.wins[0]} – ${rec.wins[1]}</div>
       ${same ? '<p class="same">Mismo cerebro, mismo resultado: no es suerte.</p>' : ''}
-      <div class="row center"><button class="btn go big" id="toWhy">Ver por qué</button><button class="btn" id="again">Revancha</button></div>
+      ${clean ? '<p class="clean">¡Sin perder ninguna ronda!</p>' : ''}
+      <div class="row center">${clean ? '<button class="btn go big" id="goOn">¡Seguir!</button><button class="btn" id="toWhy">Ver por qué</button>' : '<button class="btn go big" id="toWhy">Ver por qué</button><button class="btn" id="again">Revancha</button>'}</div>
       <button class="link" id="toLeague2">Liga</button></div>`;
     card.appendChild(el);
     D.portrait($('#endBot'), S.robot, { fit: 22, mood: w === 1 ? 'happy' : w === -1 ? 'ko' : 'doubt' });
     $('#toWhy').addEventListener('click', () => openReplay(App.last));
-    $('#again').addEventListener('click', () => startDuel(id));
+    const again = $('#again');
+    if (again) again.addEventListener('click', () => startDuel(id));
+    const goOn = $('#goOn');
+    if (goOn) goOn.addEventListener('click', () => App.currentMission().act());
     $('#toLeague2').addEventListener('click', () => renderLeague());
-    $('#toWhy').focus();
+    $(clean ? '#goOn' : '#toWhy').focus();
     App.changed();
   }
 
@@ -758,7 +832,7 @@
     App.wireLocks(why);
     $$('[data-fix]').forEach((b) => b.addEventListener('click', () => fix(b.dataset.fix)));
     const ok = $('#okFine');
-    if (ok) ok.addEventListener('click', () => { rep.fixed[key] = 'ok'; S.flags.corregido = true; App.Snd.click(); renderWhyOk(key); App.changed(); });
+    if (ok) ok.addEventListener('click', () => { rep.fixed[key] = 'ok'; S.flags.corregido = true; App.markFixed(); App.Snd.click(); renderWhyOk(key); App.changed(); });
     const rm = $('#rematch');
     if (rm) rm.addEventListener('click', () => rematch(rep));
     const fo = $('#fullOpen');
@@ -789,6 +863,7 @@
     S.stats.actions[a] = true;
     if (S.stats.taught >= 5) S.flags.ex5 = true;
     S.flags.corregido = true;
+    App.markFixed();
     rep.fixed[rep.round + ':' + d.t] = a;
     App.invalidate();
     Snd.ding();

@@ -426,6 +426,8 @@
   function finishClassDuel(rec, meIdx, last) {
     const w = rec.winner === meIdx ? 1 : rec.winner === 1 - meIdx ? -1 : 0;
     if (w === 1) App.Snd.fanfare(); else App.Snd.sad();
+    const clean = w === 1 && !rec.rounds.some((r) => r.winner === 1 - meIdx);
+    App.setPendingFix(!clean, last.oppId, rec.names[1 - meIdx]); // same rule as the league: a clean win moves on
     const card = $('#arenaCard');
     if (!card) return;
     const label = w === 1 ? '¡GANASTE!' : w === -1 ? 'PERDISTE' : 'EMPATE';
@@ -435,13 +437,14 @@
       <canvas id="endBot" aria-hidden="true"></canvas>
       <div class="stamp-res ${w === 1 ? 'win' : w === -1 ? 'lose' : 'tie'}" role="status">${label}</div>
       <div class="score num">${rec.wins[meIdx]} – ${rec.wins[1 - meIdx]}</div>
-      <div class="row center"><button class="btn go big" id="toWhy">Ver por qué</button></div>
-      <button class="link" id="toClase">Volver a la clase</button></div>`;
+      ${clean ? '<p class="clean">¡Sin perder ninguna ronda!</p>' : ''}
+      <div class="row center">${clean ? '<button class="btn go big" id="toClase">¡Seguir!</button><button class="btn" id="toWhy">Ver por qué</button>' : '<button class="btn go big" id="toWhy">Ver por qué</button>'}</div>
+      ${clean ? '' : '<button class="link" id="toClase">Volver a la clase</button>'}</div>`;
     card.appendChild(el);
     D.portrait($('#endBot'), rec.looks[meIdx], { fit: 22, mood: w === 1 ? 'happy' : w === -1 ? 'ko' : 'doubt' });
     $('#toWhy').addEventListener('click', () => App.go('ring', { replay: true }));
     $('#toClase').addEventListener('click', () => App.go('clase'));
-    $('#toWhy').focus();
+    $(clean ? '#toClase' : '#toWhy').focus();
     App.changed();
   }
   Net.playRecording = function (rec, meIdx, o) {

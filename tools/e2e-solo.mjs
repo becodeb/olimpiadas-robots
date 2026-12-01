@@ -15,7 +15,7 @@ const BASE = `http://127.0.0.1:${PORT}/`;
 const SHOTS = path.join(root, 'shots');
 mkdirSync(SHOTS, { recursive: true });
 
-const server = spawn('node', ['server/server.mjs'], { cwd: root, env: { ...process.env, PORT: String(PORT), DATA_DIR: mkdtempSync(path.join(tmpdir(), 'olimp-')) }, stdio: 'ignore' });
+const server = spawn('node', ['server/server.mjs'], { cwd: root, env: { ...process.env, PORT: String(PORT), DATA_DIR: mkdtempSync(path.join(tmpdir(), 'olimp-')), AUTO_SCHEDULE: '0' }, stdio: 'ignore' });
 const errors = [];
 let failed = false;
 const check = (ok, msg) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${msg}`); if (!ok) failed = true; };
@@ -128,7 +128,7 @@ try {
   await shot(page, '04-entrenar-primera');
   for (let i = 0; i < 5; i++) {
     await page.waitForSelector('.act:not([disabled])');
-    await page.locator('.act').nth([0, 3, 2, 1, 4][i]).click();
+    await page.locator('.act').nth(0).click(); // "Empujar" five times: the robot Chispa is built to beat
     if (await page.locator('#pKeep').count()) await page.click('#pKeep');
     if (i === 1) { await sleep(300); await shot(page, '05-entrenar-ding'); }
     await sleep(1400);
@@ -156,13 +156,15 @@ try {
   await page.click('#spd');
   await sleep(2500);
   await shot(page, '10-duelo-ronda');
-  const hud = await page.evaluate(() => ({ a: document.querySelector('#batA').textContent.trim(), b: document.querySelector('#batB').textContent.trim(), c: document.querySelector('#clock').textContent }));
-  check(/\d+ %/.test(hud.a) && /\d+ %/.test(hud.b), `the duel HUD shows both batteries (${hud.a} / ${hud.b}) and the clock (${hud.c})`);
+  const hud = await page.evaluate(() => ({ a: document.querySelector('#sbpA').textContent.trim(), b: document.querySelector('#sbpB').textContent.trim(), c: document.querySelector('#clock').textContent, tall: document.querySelectorAll('.arena-row .sb-svg').length, left: document.querySelector('.arena-row').firstElementChild.id }));
+  check(/\d+ %/.test(hud.a) && /\d+ %/.test(hud.b) && hud.tall === 2 && hud.left === 'sbatA', `the duel shows a tall battery on each side (${hud.a} / ${hud.b}) and the clock (${hud.c})`);
   await shot(page, 'a-duel-hud');
   await page.waitForSelector('.end-overlay', { timeout: 120000 });
   await sleep(700);
   await shot(page, '11-duelo-final');
-  check((await mission(page)).id === 'corregir', 'after the duel mission is "corregilo"');
+  check(/Perdiste|PERDISTE/i.test(await page.locator('.stamp-res').innerText()), 'Chispa beats a robot that only knows "Empujar"');
+  check((await page.locator('#toWhy.go').count()) === 1 && (await page.locator('#goOn').count()) === 0, 'after a loss "Ver por qué" is the big button');
+  check((await mission(page)).id === 'corregir' && /perdió/.test((await mission(page)).text), 'after the lost duel the mission is "Mirá por qué perdió y corregilo"');
 
   // 5. Replay + correction
   await page.click('#mGo');
@@ -175,7 +177,29 @@ try {
   await sleep(400);
   await shot(page, '13-repeticion-corregida');
   const m5 = await mission(page);
-  check(m5.id === 'ganar-tornado', 'after the correction mission is "Ganale a Tornado" (' + m5.id + ')');
+  check(m5.id === 'corregir' && /revancha/i.test(m5.text), 'after the correction the mission is the rematch with Chispa (' + m5.text + ')');
+
+  // 5b. a robot that learned to wait and to leave the edge (seeded, as if the kid had taught it) wins cleanly
+  await page.evaluate(() => {
+    const App = window.__olimp.App, C = App.C, rng = C.rngFrom(77);
+    App.S.examples = [];
+    for (let i = 0; i < 8; i++) {
+      const s = C.makeSituation(rng);
+      App.S.examples.push({ id: 100 + i, f: s.f, a: s.f[3] < 0.15 ? 'centro' : 'esperar', g: { me: { x: s.me.x, y: s.me.y, h: s.me.h }, rv: { x: s.rv.x, y: s.rv.y, h: s.rv.h, vx: s.rv.vx, vy: s.rv.vy } } });
+    }
+    App.invalidate();
+    App.changed();
+  });
+  await page.click('#mGo');
+  await page.waitForSelector('#ringCv');
+  await page.click('#spd');
+  await page.waitForSelector('.end-overlay', { timeout: 120000 });
+  await sleep(700);
+  await shot(page, 'a-win-clean');
+  check(/GANASTE/.test(await page.locator('.stamp-res').innerText()) && (await page.locator('#goOn').count()) === 1, 'a clean win celebrates with "¡Seguir!" and "Ver por qué" is still there');
+  check((await page.locator('#toWhy').count()) === 1, '"Ver por qué" is available after a win too');
+  const m5b = await mission(page);
+  check(m5b.id === 'ganar-tornado', 'after the clean win the mission is "Ganale a Tornado" (' + m5b.id + ')');
 
   // 6. Tornado duel (mission button), then the album
   await page.click('#mGo');
