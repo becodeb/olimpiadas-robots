@@ -235,6 +235,7 @@
   App.seeChips = function (f, mask, o) {
     o = o || {};
     return C.FEATURES.map((F, i) => {
+      if (o.skip && o.skip.includes(i)) return '';
       const E = App.SEE[i];
       const ico = E.icon === 'bat' ? window.Icons.battery(f ? f[i] : 1, 22) : window.Icons.svg(E.icon, 22);
       if (!mask[i]) {

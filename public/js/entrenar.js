@@ -65,13 +65,12 @@
             <canvas id="labBot" class="${L.anim ? 'bounce' : ''}" aria-hidden="true"></canvas>
             <div class="bubble"><div class="say">${esc(L.say || '¿Qué hago acá?')}</div>${n && !L.say ? `<div class="guess">creo que… <b class="num">${pct(p.conf)} %</b></div>` : ''}</div>
           </div>
-          <div class="see-row" aria-label="Lo que ve tu robot">${App.seeChips(L.sit.f, m.mask)}</div>
+          <div class="see-row" aria-label="Lo que ve tu robot">${App.seeChips(L.sit.f, m.mask, { skip: [6, 7] })}</div>
           ${note}
           <div class="actions" role="group" aria-label="¿Qué tiene que hacer?">
             ${C.ACTIONS.map((A) => `<button class="act ${guessed === A.id && !L.say ? 'guessed' : ''}" data-act="${A.id}" style="--c:${A.color};--ink-c:${A.ink}" ${busy ? 'disabled' : ''}>${I.act(A.id, tool, 34)}<b>${esc(C.actionLabel(A.id, tool))}</b>${I.cost(C.actionCost(A.id, tool), 15)}</button>`).join('')}
           </div>
           <div class="act-cap-row"><div class="act-cap" id="actCap" aria-live="polite"></div><button class="link" id="tourSkip" hidden>Saltar</button></div>
-          ${n < 2 && !busy ? `<div class="hint">${I.svg('arrowdoodle', 40)}<span>tocá lo que tiene que hacer</span></div>` : ''}
           ${memory}
         </div>
       </div>`;
@@ -124,7 +123,7 @@
     if (!a) {
       el.className = 'act-cap faint';
       el.style.color = '';
-      el.textContent = touchOnly() ? 'Mantené apretado un botón para ver qué hace' : 'Pasá el mouse por un botón para ver qué hace';
+      el.textContent = L.sit && App.S.examples.length < 2 ? 'Tocá lo que tiene que hacer' : touchOnly() ? 'Mantené apretado un botón para ver qué hace' : 'Pasá el mouse por un botón para ver qué hace';
       return;
     }
     const tool = App.S.robot.herramienta;
