@@ -4,32 +4,37 @@
   const App = window.App, C = App.C, D = App.D, I = window.Icons;
   const { $, $$, esc, pct } = App;
   const TOUR_KEY = App.demo ? 'olimpiadas-tour-v1-muestra' : 'olimpiadas-tour-v1';
-  const L = { pv: null, pvRaf: 0, tour: null, tourT: 0, lpT: 0, tourShown: false, sit: null, pending: null, anim: false, mood: 'neutral', say: null, tab: 'mapa', seed: 1, pulse: null, doubtPlayed: false };
+  const L = { pv: null, pvRaf: 0, tour: null, tourT: 0, lpT: 0, tourShown: false, sit: null, themeLog: [], pending: null, anim: false, mood: 'neutral', say: null, tab: 'mapa', seed: 1, pulse: null, doubtPlayed: false };
 
   const TUTO_SITS = [
-    { me: { x: -18, y: 0, h: 0 }, rv: { x: 22, y: 4, h: Math.PI, vx: 0, vy: 0 }, fuerza: 0.5, bat: 0.95, tl: 22 },
-    { me: { x: -36, y: 6, h: 0 }, rv: { x: -6, y: 4, h: Math.PI, vx: -30, vy: 0 }, fuerza: 0.5, bat: 0.8, tl: 15 },
-    { me: { x: 6, y: -4, h: 0 }, rv: { x: 8, y: 16, h: -Math.PI / 2, vx: 0, vy: -20 }, fuerza: 0.5, bat: 0.7, tl: 9 },
+    { me: { x: -18, y: 0, h: 0 }, rv: { x: 22, y: 4, h: Math.PI, vx: 0, vy: 0 }, fuerza: 0.5, bat: 0.95, tl: 13, theme: 'rival_lejos' },
+    { me: { x: -36, y: 6, h: 0 }, rv: { x: -6, y: 4, h: Math.PI, vx: -30, vy: 0 }, fuerza: 0.5, bat: 0.8, tl: 9, theme: 'cara_a_cara' },
+    { me: { x: 6, y: -4, h: 0 }, rv: { x: 8, y: 16, h: -Math.PI / 2, vx: 0, vy: -20 }, fuerza: 0.5, bat: 0.7, tl: 6, theme: 'ataque_lado' },
   ];
   function newSituation() {
     L.pending = null;
     const S = App.S, m = App.model(), n = S.examples.length;
     if (n < 3 && S.stats.taught < 3) {
       const t = TUTO_SITS[Math.min(n, 2)];
-      L.sit = { me: t.me, rv: t.rv, f: C.sense(t.me, t.rv, { fuerza: t.fuerza, bat: t.bat, timeLeft: t.tl }) };
+      L.sit = { me: t.me, rv: t.rv, f: C.sense(t.me, t.rv, { fuerza: t.fuerza, bat: t.bat, timeLeft: t.tl }), theme: t.theme };
+      L.themeLog.push(t.theme);
       return;
     }
     const rng = C.rngFrom((Date.now() % 100000) + L.seed++ * 7919);
-    if (!n) { L.sit = C.makeSituation(rng); return; }
+    // a different kind of moment each time: never one of the last 5 themes, so the first 5 questions are all different
+    const recent = L.themeLog.slice(-5), free = C.LAB_THEMES.filter((t) => !recent.includes(t));
+    const theme = free[Math.floor(rng() * free.length)];
+    L.themeLog.push(theme);
+    if (!n) { L.sit = C.makeLabSituation(rng, theme); return; }
     let best = null;
-    for (let i = 0; i < 48; i++) {
-      const s = C.makeSituation(rng);
+    for (let i = 0; i < 20; i++) {
+      const s = C.makeLabSituation(rng, theme);
       const p = m.predict(s.f);
       if (p.neighbors.length && p.neighbors[0].d < 0.05) continue;
       const score = p.conf + rng() * 0.05;
       if (!best || score < best.score) best = { s, score };
     }
-    L.sit = best ? best.s : C.makeSituation(rng);
+    L.sit = best ? best.s : C.makeLabSituation(rng, theme);
   }
 
   /* ---------- the screen ---------- */

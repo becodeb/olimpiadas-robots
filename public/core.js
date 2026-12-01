@@ -277,6 +277,64 @@
     return { me, rv, f };
   }
 
+  /* Themed lab situations: each theme is a different kind of moment, so the kid meets variety. Same physical
+     rules as makeSituation (positions inside the ring, robots apart, features computed by sense). */
+  const LAB_THEMES = ['rival_borde', 'yo_borde', 'pila_baja', 'poco_tiempo', 'empujado', 'ataque_lado', 'rival_lejos', 'cara_a_cara'];
+  function makeLabSituation(rng, theme) {
+    if (!LAB_THEMES.includes(theme)) theme = LAB_THEMES[Math.floor(rng() * LAB_THEMES.length)];
+    if (theme === 'pila_baja' || theme === 'poco_tiempo') {
+      const s = makeSituation(rng);
+      const bat = theme === 'pila_baja' ? 0.04 + 0.2 * rng() : s.f[FI.bat];
+      const tl = theme === 'poco_tiempo' ? 0.4 + rng() * 3.2 : s.f[FI.tiempo] * ROUND_TIME;
+      return { me: s.me, rv: s.rv, f: sense(s.me, s.rv, { fuerza: s.f[FI.fuerza], bat, timeLeft: tl }), theme };
+    }
+    const maxR = RING_R - 2, pol = (r, a) => ({ x: r * Math.cos(a), y: r * Math.sin(a) });
+    const wob = (w) => (rng() - 0.5) * w;
+    for (let tries = 0; tries < 80; tries++) {
+      const a0 = rng() * TAU;
+      let me, rv, mh = null, rh = null, spd = 0, fuerza = 0.5;
+      if (theme === 'rival_borde') {
+        rv = pol(39 + rng() * 9, a0);
+        me = pol(rng() * 28, a0 + wob(2.6));
+      } else if (theme === 'yo_borde') {
+        me = pol(39 + rng() * 9, a0);
+        rv = pol(rng() * 30, a0 + wob(2.6));
+      } else if (theme === 'rival_lejos') {
+        me = pol(18 + rng() * 22, a0);
+        rv = pol(18 + rng() * 22, a0 + Math.PI + wob(0.8));
+      } else {
+        // empujado, ataque_lado, cara_a_cara: close together somewhere in the ring
+        me = pol(Math.sqrt(rng()) * 34, a0);
+        const d = 2 * BOT_R + (theme === 'empujado' ? rng() * 1.0 : 2 + rng() * (theme === 'ataque_lado' ? 16 : 22)), a = rng() * TAU;
+        rv = { x: me.x + Math.cos(a) * d, y: me.y + Math.sin(a) * d };
+      }
+      const dx = rv.x - me.x, dy = rv.y - me.y, cd = Math.hypot(dx, dy);
+      if (cd < 2 * BOT_R || Math.hypot(me.x, me.y) > maxR || Math.hypot(rv.x, rv.y) > maxR) continue;
+      const toR = Math.atan2(dy, dx), toMe = toR + Math.PI;
+      if (theme === 'rival_borde') { mh = toR + wob(1.2); rh = rng() < 0.5 ? toMe + wob(1) : rng() * TAU; }
+      else if (theme === 'yo_borde') { mh = rng() < 0.5 ? toR + wob(1.4) : rng() * TAU; rh = toMe + wob(0.7); spd = rng() < 0.6 ? 8 + rng() * 22 : 0; }
+      else if (theme === 'rival_lejos') { mh = toR + wob(2); rh = rng() * TAU; spd = rng() < 0.35 ? 8 + rng() * 14 : 0; }
+      else if (theme === 'empujado') {
+        mh = toR + Math.PI + wob(1.6) + (rng() < 0.4 ? Math.PI / 2 : 0);
+        rh = toMe + wob(0.3); spd = 12 + rng() * 18; fuerza = 0.08;
+      } else if (theme === 'ataque_lado') {
+        const side = rng() < 0.5 ? 1 : -1;
+        mh = toR - side * (Math.PI / 2 + wob(0.7));
+        rh = toMe + wob(0.35); spd = 14 + rng() * 18;
+      } else { // cara_a_cara
+        mh = toR + wob(0.4); rh = toMe + wob(0.4); spd = rng() < 0.6 ? 6 + rng() * 22 : 0;
+        if (cd - 2 * BOT_R < 1.2) fuerza = 0.97;
+      }
+      me.h = mh;
+      rv.h = rh;
+      rv.vx = Math.cos(rh) * spd;
+      rv.vy = Math.sin(rh) * spd;
+      const bat = 0.35 + 0.65 * rng(), tl = 3 + rng() * (ROUND_TIME - 3);
+      return { me, rv, f: sense(me, rv, { fuerza, bat, timeLeft: tl }), theme };
+    }
+    return makeSituation(rng);
+  }
+
   function probeSet(seed, count) {
     const rng = rngFrom(seed);
     const out = [];
@@ -1118,7 +1176,7 @@
     TAU, clamp, angDiff, rngFrom, BATTERY, batPower, actionCost, COST_WORD, RING_R, RING_MIN_R, SUDDEN_T, ringRadius, BOT_R, ROUND_TIME, BUDGET, LIMITS, PARTS, SENSORS, TRACTION,
     FEATURES, FI, ACTIONS, ACT, TOOL_ACTION, STYLES, LAYOUTS, RIVALS, SPARRING, PROBES,
     actionLabel, actionDesc, actionCode, actionStyle, findPart, specStats, visibleMask, trainModel, similarity,
-    sense, previewAction, makeSituation, personality, doubtStats, tendencies, rulesTree, Match, runDuel, rivalEntry, ex,
+    sense, previewAction, makeSituation, makeLabSituation, LAB_THEMES, personality, doubtStats, tendencies, rulesTree, Match, runDuel, rivalEntry, ex,
   };
   root.Core = API;
   if (typeof module !== 'undefined') module.exports = API;

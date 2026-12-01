@@ -62,3 +62,24 @@ test('runDuel results for the 12 rival pairings (re-baselined for the rationed b
   assert.deepEqual(got, baseline);
   assert.ok(clock / rounds < 0.25, `rounds decided on the clock: ${clock}/${rounds}`);
 });
+
+test('makeLabSituation: every theme is physically consistent and shows its theme', () => {
+  const rng = Core.rngFrom(77), FI = Core.FI;
+  assert.equal(Core.LAB_THEMES.length, 8);
+  for (const theme of Core.LAB_THEMES) {
+    for (let i = 0; i < 200; i++) {
+      const s = Core.makeLabSituation(rng, theme);
+      assert.equal(s.theme, theme);
+      assert.ok(Math.hypot(s.me.x, s.me.y) <= Core.RING_R && Math.hypot(s.rv.x, s.rv.y) <= Core.RING_R, theme + ' inside the ring');
+      assert.ok(Math.hypot(s.rv.x - s.me.x, s.rv.y - s.me.y) >= 2 * Core.BOT_R - 1e-6, theme + ' robots apart');
+      assert.ok(s.f.length === 8 && s.f.every((v) => v >= 0 && v <= 1), theme + ' features in range');
+      assert.deepEqual(s.f, Core.sense(s.me, s.rv, { fuerza: s.f[FI.fuerza], bat: s.f[FI.bat], timeLeft: s.f[FI.tiempo] * Core.ROUND_TIME }), theme + ' features come from sense');
+      if (theme === 'pila_baja') assert.ok(s.f[FI.bat] < 0.3);
+      if (theme === 'poco_tiempo') assert.ok(s.f[FI.tiempo] < 0.3);
+      if (theme === 'rival_borde') assert.ok(Math.hypot(s.rv.x, s.rv.y) > 38);
+      if (theme === 'yo_borde') assert.ok(s.f[FI.borde] < 0.25);
+      if (theme === 'empujado') assert.ok(s.f[FI.fuerza] < 0.1);
+    }
+  }
+  assert.equal(Core.makeSituation(Core.rngFrom(1)).theme, undefined, 'makeSituation is unchanged');
+});
