@@ -370,7 +370,20 @@
     { name: 'De costado', a: { x: -18, y: -12, h: Math.PI / 2 } },
     { name: 'De espaldas', a: { x: -16, y: 0, h: Math.PI } },
   ];
-  const DRAIN = { chica: { idle: 0.002, move: 0.008 }, grande: { idle: 0.001, move: 0.0035 } };
+  /* Battery rationing. Everything is per second (or per use) for the small battery, in fractions of a full charge;
+     the big battery has twice the capacity, so every cost is halved. Pushing against the rival in contact is a motor
+     stall: nonstop it empties a small battery in 25 s and a big one in 50 s (0.006 driving + 0.034 stalling = 0.04/s). */
+  const BATTERY = {
+    cap: { chica: 1, grande: 0.5 },
+    idle: 0.0015, drive: 0.006, push: 0.034,
+    tool: { pala: 0.08, brazo: 0.09, paragolpes: 0.14 }, // one use of the tool; the charge (embestida) costs the most
+    dodge: 0.02, // one sidestep
+    low: 0.2, // below this the robot is clearly slow and weak
+  };
+  /* How much of its power a robot has left: ~1 when full, 0.85 at 20 %, 0.45 at 10 %, 0.05 when empty. */
+  function batPower(bat) {
+    return bat >= BATTERY.low ? 0.85 + (0.15 * (bat - BATTERY.low)) / (1 - BATTERY.low) : 0.05 + 0.8 * (Math.max(0, bat) / BATTERY.low);
+  }
   const PUSHK = 34;
 
   function makeBot(entry, pos, bat) {
@@ -380,7 +393,7 @@
       x: pos.x, y: pos.y, h: pos.h, vx: 0, vy: 0, tgt: pos.h, throttle: 0,
       action: 'esperar', conf: 0, decideT: 0, dodgeT: 0, dodgeDir: 0, lastDodge: -9, orbitDir: 1,
       burstT: 0, liftT: 0, grabT: 0, toolCD: 0, fuerza: 0.5, bat, out: false, fallT: 0, feats: null, nb: [],
-      lastPushedBy: -99, edgeWarn: -9,
+      lastPushedBy: -99, edgeWarn: -9, lowSaid: bat < BATTERY.low, emptySaid: bat < 0.02,
     };
   }
 
@@ -396,8 +409,9 @@
   }
   Match.prototype.startRound = function () {
     const L = LAYOUTS[this.round % LAYOUTS.length];
-    const pa = { x: L.a.x, y: L.a.y, h: L.a.h };
-    const pb = { x: -L.a.x, y: -L.a.y, h: L.a.h + Math.PI };
+    const sc = (e) => e.spawn || 1; // some rivals (Chispa) wait further out, with the edge behind them
+    const pa = { x: L.a.x * sc(this.entries[0]), y: L.a.y * sc(this.entries[0]), h: L.a.h };
+    const pb = { x: -L.a.x * sc(this.entries[1]), y: -L.a.y * sc(this.entries[1]), h: L.a.h + Math.PI };
     this.bots = [makeBot(this.entries[0], pa, this.bat[0]), makeBot(this.entries[1], pb, this.bat[1])];
     this.bots[1].decideT = DECIDE_EVERY / 2;
     this.layout = L;
@@ -428,6 +442,19 @@
     this.events.push(ev);
     return ev;
   };
+  /* Takes `amount` (small-battery units) from robot i's charge and announces the low / empty moments once. */
+  Match.prototype.spend = function (i, amount) {
+    const b = this.bots[i];
+    b.bat = Math.max(0, b.bat - amount * BATTERY.cap[b.spec.bateria]);
+    if (!b.lowSaid && b.bat < BATTERY.low) {
+      b.lowSaid = true;
+      this.emit('lowbat', i);
+    }
+    if (!b.emptySaid && b.bat < 0.02) {
+      b.emptySaid = true;
+      this.emit('nobat', i);
+    }
+  };
   Match.prototype.decide = function (i) {
     const b = this.bots[i], o = this.bots[1 - i];
     const f = sense(b, o, { fuerza: b.fuerza, bat: b.bat, timeLeft: ROUND_TIME - this.t });
@@ -451,6 +478,7 @@
         b.vy = Math.sin(b.dodgeDir) * 55;
         b.lastDodge = this.t;
         b.dodgedAt = this.t;
+        this.spend(i, BATTERY.dodge);
       }
     }
     if (action === 'rodear' && prev !== 'rodear') {
@@ -512,6 +540,7 @@
           b.burstT = 0.6;
           b.toolCD = 2.4;
           this.emit('burst', this.bots.indexOf(b));
+          this.spend(this.bots.indexOf(b), BATTERY.tool.paragolpes);
         }
         break;
       }
@@ -566,7 +595,7 @@
     this.control(bots[1], bots[0]);
     for (const b of bots) {
       const T = b.T;
-      const batF = 0.55 + 0.45 * b.bat;
+      const batF = batPower(b.bat);
       let turn = T.turn;
       if (b.liftT > 0 || b.grabT > 0) turn *= 0.3;
       if (b.action === 'esperar') turn *= 0.6;
@@ -579,16 +608,15 @@
       if (b.burstT > 0) sp *= 1.5;
       if (b.liftT > 0 || b.grabT > 0) sp *= 0.3;
       const mdir = b.dodgeT > 0 ? b.dodgeDir : b.h;
-      if (b.dodgeT > 0) sp = 55;
+      if (b.dodgeT > 0) sp = 55 * (0.3 + 0.7 * batF);
       const dvx = Math.cos(mdir) * sp - b.vx, dvy = Math.sin(mdir) * sp - b.vy;
       const dv = Math.hypot(dvx, dvy);
       const maxDv = T.accel * (b.dodgeT > 0 || b.action === 'esquivar' ? 3 : 1) * dt;
       const k = dv > maxDv ? maxDv / dv : 1;
       b.vx += dvx * k;
       b.vy += dvy * k;
-      const drain = DRAIN[b.spec.bateria];
-      b.bat = Math.max(0.05, b.bat - dt * (drain.idle + drain.move * b.throttle));
     }
+    for (let i = 0; i < 2; i++) this.spend(i, dt * (BATTERY.idle + BATTERY.drive * bots[i].throttle));
     // contact and pushing
     const A = bots[0], B = bots[1];
     const dx = B.x - A.x, dy = B.y - A.y;
@@ -601,7 +629,7 @@
       const pf = (b, sx, sy) => {
         const dot = Math.cos(b.h) * sx + Math.sin(b.h) * sy;
         if (dot <= 0 || b.throttle <= 0) return 0;
-        let f = b.T.thrust * (0.5 + b.mass) * b.throttle * (0.55 + 0.45 * b.bat) * dot;
+        let f = b.T.thrust * (0.5 + b.mass) * b.throttle * batPower(b.bat) * dot;
         if (b.burstT > 0) f *= 2.4;
         if (b.liftT > 0) f *= 0.3;
         if (b.grabT > 0) f *= 0.2;
@@ -615,9 +643,12 @@
         if (b.liftT > 0) r *= 0.2;
         if (b.grabT > 0) r *= 0.45;
         if (b.dodgeT > 0) r *= 3; // slipping away sideways
-        return r;
+        return r * (0.5 + 0.5 * batPower(b.bat)); // a dead robot offers little resistance
       };
       const Fa = pf(A, nx, ny), Fb = pf(B, -nx, -ny);
+      // motors stalling against the rival: the most expensive thing a battery can do
+      if (Fa > 0) this.spend(0, dt * BATTERY.push);
+      if (Fb > 0) this.spend(1, dt * BATTERY.push);
       const net = Fa - Fb;
       let u = 0, pusher = -1;
       if (Fa > 0 && Fb > 0) {
@@ -686,10 +717,12 @@
           o.liftT = 0.9;
           b.toolCD = 2.2;
           this.emit('lift', i);
+          this.spend(i, BATTERY.tool.pala);
         } else if (b.spec.herramienta === 'brazo') {
           o.grabT = 1.3;
           b.toolCD = 2.6;
           this.emit('grab', i);
+          this.spend(i, BATTERY.tool.brazo);
         }
       }
       // separate
@@ -866,6 +899,9 @@
         ex({ dist: 0.06, ang: 0.05 }, 'herramienta'), ex({ dist: 0.01, ang: 0.05, fuerza: 0.97 }, 'empujar'),
         ex({ dist: 0.01, fuerza: 0.08, ang: 0.4 }, 'esperar'), ex({ dist: 0.15, ang: 0.5, borde: 0.8 }, 'esperar'),
         ex({ dist: 0.3, borde: 0.1 }, 'centro'), ex({ dist: 0.2, ang: 0.05, borde: 0.85 }, 'esperar'),
+        // out of patience: in the last seconds the tortoise finally walks forward
+        ex({ dist: 0.7, tiempo: 0.12, borde: 0.8 }, 'empujar'), ex({ dist: 0.3, tiempo: 0.12, borde: 0.8 }, 'empujar'),
+        ex({ dist: 0.03, tiempo: 0.12, fuerza: 0.5 }, 'empujar'),
       ],
     },
     {
@@ -880,17 +916,36 @@
         ex({ dist: 0.6, ataca: 0.05, borde: 0.04 }, 'centro'), ex({ dist: 0.35, ataca: 0.05, ang: 0.1 }, 'esperar'),
         ex({ dist: 0.05, ataca: 0.5 }, 'esquivar'), ex({ dist: 0.12, ataca: 0.6, borde: 0.2 }, 'esquivar'),
         ex({ dist: 0.08, lado: 0.7, ang: 0.6 }, 'esquivar'), ex({ dist: 0.15, ataca: 0.4, ang: 0.5 }, 'esquivar'),
+        // when the clock runs out the bullfighter stops waiting and charges
+        ex({ dist: 0.7, ataca: 0.05, tiempo: 0.12, borde: 0.7 }, 'empujar'), ex({ dist: 0.3, ataca: 0.05, tiempo: 0.12, borde: 0.7 }, 'empujar'),
+        ex({ dist: 0.04, ataca: 0.05, tiempo: 0.12 }, 'empujar'),
       ],
     },
   ];
+  /* Chispa, the first opponent: a little bullfighter. She waits near the edge, sidesteps at the last moment when
+     somebody charges (a robot that only knows "Empujar" runs into thin air and loses), walks to the middle when she
+     is about to fall, and only pushes when the rival is close, in front of her and NOT attacking. A robot that waits
+     or knows "al borde: al centro" beats her. Her moves are a fixed little policy, not learned examples. */
+  function chispaPolicy(f) {
+    const dist = f[FI.dist], ang = f[FI.ang], ataca = f[FI.ataca], borde = f[FI.borde];
+    if (borde < 0.06) return 'centro';
+    if (ataca > 0.25 && dist < 0.1) return 'esquivar';
+    if (dist < 0.07 && ataca < 0.25 && ang < 0.25) return 'empujar';
+    return 'esperar';
+  }
   const SPARRING = {
-    id: 'chispa', name: 'Chispa', style: 'muralla', intro: 'Tu robot de práctica. Solo se planta.',
-    spec: { traccion: 'ruedas', herramienta: 'paragolpes', bateria: 'chica', sensores: [] },
+    id: 'chispa', name: 'Chispa', style: 'torero', intro: 'Tu primera rival. Espera, esquiva… ¡y no se deja empujar!',
+    spec: { traccion: 'ruedas', herramienta: 'paragolpes', bateria: 'chica', sensores: ['ultra', 'linea'] },
     look: { body: '#FF8A3D', accent: '#FFFFFF', face: 'feliz', calco: 'numero', accesorio: 'antena' },
-    examples: [ex({}, 'esperar')],
+    spawn: 1.4, // waits further out, close to the edge
+    examples: [],
+    policy: chispaPolicy,
   };
   function rivalEntry(r) {
-    return { spec: r.spec, model: trainModel(r.examples, r.spec.sensores), name: r.name, look: r.look };
+    const model = r.policy
+      ? { n: 0, predict: (f) => ({ action: r.policy(f), conf: 0.9, neighbors: [], votes: {} }) }
+      : trainModel(r.examples, r.spec.sensores);
+    return { spec: r.spec, model, name: r.name, look: r.look, spawn: r.spawn };
   }
 
   /* ---------- Class mode: validation, brains and compact recordings ---------- */
@@ -1033,7 +1088,7 @@
   const API = {
     FACES, CALCOS, ACCESORIOS, NAME_MAX, validateName, validateRobot, cleanRobot, validateExamples, cleanExamples, brainEntry,
     recordDuel, recordingDuration, cleanName,
-    TAU, clamp, angDiff, rngFrom, RING_R, BOT_R, ROUND_TIME, BUDGET, LIMITS, PARTS, SENSORS, TRACTION,
+    TAU, clamp, angDiff, rngFrom, BATTERY, batPower, RING_R, BOT_R, ROUND_TIME, BUDGET, LIMITS, PARTS, SENSORS, TRACTION,
     FEATURES, FI, ACTIONS, ACT, TOOL_ACTION, STYLES, LAYOUTS, RIVALS, SPARRING, PROBES,
     actionLabel, actionDesc, actionCode, actionStyle, findPart, specStats, visibleMask, trainModel, similarity,
     sense, previewAction, makeSituation, personality, doubtStats, tendencies, rulesTree, Match, runDuel, rivalEntry, ex,
