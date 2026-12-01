@@ -66,6 +66,17 @@ try {
   await shot(PJ, 'panel-editor-paused');
   await PJ.click('#scAuto');
   await PJ.click('#scClose');
+  await PJ.click('#pjHelp');
+  await PJ.waitForSelector('#help ol');
+  await sleep(300);
+  await shot(PJ, 'panel-ayuda');
+  await PJ.click('#hpClose');
+  await shot(PJ, 'panel-auto-si');
+  await PJ.click('#pjAuto');
+  await sleep(600);
+  await shot(PJ, 'panel-auto-no-boton-amarillo');
+  await PJ.click('#pjAuto');
+  await sleep(300);
 
   // ---- demo mode: tag, own storage, never in the class ----
   const D1 = await (await ctx(1366, 768)).newPage();
@@ -124,6 +135,7 @@ try {
   await D1.waitForSelector('[data-fix]');
   await sleep(500);
   await shot(D1, 'chispa-key-moment');
+  await shot(D1, 'energia-replay');
 
   // a clean win celebrates and moves on
   await seed('wait');
@@ -134,6 +146,41 @@ try {
   await sleep(700);
   await shot(D1, 'chispa-win');
   console.log('mission after the Chispa win:', await D1.evaluate(() => window.__olimp.App.currentMission().id));
+
+  // ---- training: energy cost on the buttons, the hover highlight and the battery that drops in the preview ----
+  const E = await (await ctx(1366, 768)).newPage();
+  watch(E, 'entrenar');
+  await E.goto(BASE + '/?muestra');
+  await E.waitForSelector('#introGo');
+  await E.click('#introGo');
+  await E.evaluate(() => { const App = window.__olimp.App; Object.assign(App.S.flags, { listo: true, pintado: true }); localStorage.setItem('olimpiadas-tour-v1-muestra', '1'); App.go('entrenar'); });
+  await E.waitForSelector('#situCv');
+  await sleep(800);
+  await E.mouse.move(5, 400);
+  await shot(E, 'energia-botones');
+  for (const a of ['empujar', 'esperar', 'esquivar']) {
+    await E.hover(`[data-act="${a}"]`);
+    await sleep(a === 'empujar' ? 1300 : 700);
+    await shot(E, 'hover-' + a);
+    if (a === 'empujar') {
+      await shot(E, 'energia-preview-empujar');
+      const bat = await E.evaluate(() => document.querySelector('.scoreboard .sc-t b').textContent);
+      console.log('scoreboard battery during the empujar preview:', bat);
+    }
+  }
+  await E.mouse.move(5, 400);
+  const M2 = await (await ctx(390, 844)).newPage();
+  await M2.goto(BASE + '/?muestra');
+  await M2.waitForSelector('#introGo');
+  await M2.click('#introGo');
+  await M2.evaluate(() => { const App = window.__olimp.App; Object.assign(App.S.flags, { listo: true, pintado: true }); localStorage.setItem('olimpiadas-tour-v1-muestra', '1'); App.go('entrenar'); });
+  await M2.waitForSelector('#situCv');
+  await sleep(600);
+  await M2.locator('.actions').scrollIntoViewIfNeeded();
+  await M2.hover('[data-act="empujar"]');
+  await sleep(1000);
+  await shot(M2, 'energia-390');
+  await shot(M2, 'hover-390');
 
   // ---- 390 px duel ----
   const M = await (await ctx(390, 844)).newPage();

@@ -250,9 +250,19 @@
     o = o || {};
     const bat = f[6], sec = Math.ceil(f[7] * C.ROUND_TIME - 1e-6), sz = o.small ? 34 : 46, I = window.Icons;
     return `<div class="scoreboard ${o.small ? 'small' : ''}" role="group" aria-label="Batería y tiempo">
-      <div class="sc"><span class="sc-ic">${I.bigBattery(bat, sz)}</span><div class="sc-t"><b class="num">${pct(bat)} %</b><span>Pila baja: empuja más flojo</span></div></div>
+      <div class="sc"><span class="sc-ic" data-sz="${sz}">${I.bigBattery(bat, sz)}</span><div class="sc-t"><b class="num">${pct(bat)} %</b><span>Pila baja: empuja más flojo</span></div></div>
       <div class="sc"><span class="sc-ic">${I.pie(f[7], sz)}</span><div class="sc-t"><b class="num">${sec} s</b><span>Si se acaba, gana el del centro</span></div></div>
     </div>`;
+  };
+  /* The scoreboard's battery follows the simulated drain while an action preview plays. */
+  App.setScoreBat = function (root, bat) {
+    const sc = App.$('.scoreboard .sc', root);
+    if (!sc) return;
+    const ic = App.$('.sc-ic', sc), n = App.$('.sc-t b', sc), v = pct(bat);
+    if (sc.dataset.v === String(v)) return;
+    sc.dataset.v = String(v);
+    ic.innerHTML = window.Icons.bigBattery(bat, +ic.dataset.sz || 46);
+    n.textContent = v + ' %';
   };
   App.wireLocks = function (root) {
     App.$$('[data-lock]', root).forEach((b) => b.addEventListener('click', () => {

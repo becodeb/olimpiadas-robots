@@ -104,5 +104,14 @@
     }
     return `<svg class="tally" width="${groups * gw}" height="32" viewBox="0 0 ${groups * gw} 32" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" role="img" aria-label="${n} de ${max || 25}">${out}</svg>`;
   }
-  window.Icons = { svg, battery, bigBattery, pie, levelColor, act, tally, names: Object.keys(P) };
+  /* Energy cost of an action: 3 little bolts, n of them solid (drawn like the notebook, no numbers). */
+  function cost(n, size) {
+    const z = size || 16;
+    let out = '';
+    for (let i = 0; i < 3; i++) {
+      out += `<svg class="ico cost-b ${i < n ? 'on' : ''}" width="${z}" height="${z}" viewBox="0 0 24 24" stroke-linejoin="round" aria-hidden="true"><path d="M13.4 2.8 5.4 13.2h5.6l-1.2 8 8-10.6h-5.6z"/></svg>`;
+    }
+    return `<span class="cost" data-cost="${n}" role="img" aria-label="Gasta ${['nada', 'poca', 'bastante', 'mucha'][n]} pila">${out}</span>`;
+  }
+  window.Icons = { cost, svg, battery, bigBattery, pie, levelColor, act, tally, names: Object.keys(P) };
 })();

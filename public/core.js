@@ -385,6 +385,18 @@
     return bat >= BATTERY.low ? 0.85 + (0.15 * (bat - BATTERY.low)) / (1 - BATTERY.low) : 0.05 + 0.8 * (Math.max(0, bat) / BATTERY.low);
   }
   const PUSHK = 34;
+  /* How many small bolts (0-3) an action costs, from the real drain model above: what it takes out of a SMALL battery
+     in about 3 seconds of doing it (<1 %: 0, <5 %: 1, <10 %: 2, more: 3). Waiting ~0, walking 1, a sidestep 1,
+     pushing in contact 3 (0.04/s), the pala 2, the pinza 2, the embestida 3. */
+  function actionCost(action, tool) {
+    const B = BATTERY, three = {
+      esperar: 3 * B.idle, centro: 3 * (B.idle + B.drive * 0.9), rodear: 3 * (B.idle + B.drive * 0.95),
+      esquivar: 2 * B.dodge + 3 * B.idle, empujar: 3 * (B.idle + B.drive + B.push),
+    };
+    const v = action === 'herramienta' ? B.tool[tool || 'pala'] + 3 * B.idle : three[action] || 0;
+    return v < 0.01 ? 0 : v < 0.05 ? 1 : v < 0.1 ? 2 : 3;
+  }
+  const COST_WORD = ['no gasta pila', 'gasta poca pila', 'gasta bastante pila', 'gasta mucha pila'];
 
   function makeBot(entry, pos, bat) {
     const spec = entry.spec;
@@ -1088,7 +1100,7 @@
   const API = {
     FACES, CALCOS, ACCESORIOS, NAME_MAX, validateName, validateRobot, cleanRobot, validateExamples, cleanExamples, brainEntry,
     recordDuel, recordingDuration, cleanName,
-    TAU, clamp, angDiff, rngFrom, BATTERY, batPower, RING_R, BOT_R, ROUND_TIME, BUDGET, LIMITS, PARTS, SENSORS, TRACTION,
+    TAU, clamp, angDiff, rngFrom, BATTERY, batPower, actionCost, COST_WORD, RING_R, BOT_R, ROUND_TIME, BUDGET, LIMITS, PARTS, SENSORS, TRACTION,
     FEATURES, FI, ACTIONS, ACT, TOOL_ACTION, STYLES, LAYOUTS, RIVALS, SPARRING, PROBES,
     actionLabel, actionDesc, actionCode, actionStyle, findPart, specStats, visibleMask, trainModel, similarity,
     sense, previewAction, makeSituation, personality, doubtStats, tendencies, rulesTree, Match, runDuel, rivalEntry, ex,

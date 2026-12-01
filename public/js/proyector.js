@@ -8,7 +8,8 @@
   const KEY_STORE = 'olimp-teacher-key';
   const ORDER = ['llegada', 'entrenar', 'desafios', 'aviso', 'torneo', 'premios'];
   const LABEL = { llegada: 'Llegada', entrenar: 'Entrenar', desafios: 'Desafíos', aviso: 'Últimos 5 min', torneo: 'Copa', premios: 'Premios' };
-  const NEXT_BTN = { llegada: 'A entrenar', entrenar: 'Abrir desafíos', desafios: 'Aviso: 5 minutos', aviso: '¡Empezar la Copa!', torneo: 'Premios', premios: '' };
+  const NEXT_BTN = { llegada: 'Empezar a entrenar', entrenar: 'Empezar los desafíos', desafios: 'Avisar: últimos 5 minutos', aviso: '¡Empezar la Copa!', torneo: 'Ir a los premios', premios: '' };
+  const LONG = { llegada: 'Llegada', entrenar: 'Entrenar', desafios: 'Desafíos', aviso: 'Últimos 5 minutos', torneo: 'la Copa', premios: 'los Premios' };
 
   const P = {
     code: null, key: null, phase: null, avisoEndsAt: null, players: new Map(), feed: [], duels: [], classExamples: 0,
@@ -496,16 +497,47 @@
       return;
     }
     const next = ORDER[i + 1];
-    strip.innerHTML = `<div class="chips" role="group" aria-label="Fases">${ORDER.map((p, k) => `<button class="pchip ${p === P.phase ? 'on' : k < i ? 'past' : ''}" data-ph="${p}" ${P.building ? 'disabled' : ''}>${LABEL[p]}</button>`).join('')}</div>
+    const auto = !S.view || S.view.auto;
+    const loud = !auto && next && !P.building; // the teacher is expected to press something: ONE loud yellow button
+    strip.innerHTML = `<div class="st-row st-say"><p class="st-status" id="stStatus">${statusLine()}</p>
+        <button class="sw ${auto ? 'on' : ''}" id="pjAuto" role="switch" aria-checked="${auto}" aria-label="Automático"><i class="knob"></i><b>${auto ? 'Automático: sí' : 'Automático: no'}</b></button>
+        ${next ? `<button class="btn ${loud ? 'go big wiggle' : ''}" id="pjNext" ${P.building ? 'disabled' : ''}>${loud ? NEXT_BTN[P.phase] : 'Pasar ahora: ' + LABEL[next]} ${I.svg('back', 18, 'flip')}</button>` : ''}
+        ${P.phase === 'premios' && P.awards && P.revealed < awardList().length ? `<button class="btn go" id="pjAw">Siguiente premio</button>` : ''}</div>
+      <div class="st-row st-ctl"><div class="chips" role="group" aria-label="Fases">${ORDER.map((p, k) => `<button class="pchip ${p === P.phase ? 'on' : k < i ? 'past' : ''}" data-ph="${p}" ${P.building ? 'disabled' : ''}>${LABEL[p]}</button>`).join('')}</div>
       <div class="acts">
-        ${next ? `<button class="btn go" id="pjNext" ${P.building ? 'disabled' : ''}>${NEXT_BTN[P.phase]} ${I.svg('back', 18, 'flip')}</button>` : ''}
-        ${P.phase === 'premios' && P.awards && P.revealed < awardList().length ? `<button class="btn go" id="pjAw">Siguiente premio</button>` : ''}
-        <button class="btn small ghost ${S.view && !S.view.auto ? 'warn' : ''}" id="pjSched" aria-label="Horario de la clase">${I.svg('clock', 20)} ${schedChip()}</button>
+        <button class="btn small ghost ${S.view && !S.view.auto ? 'warn' : ''}" id="pjSched">${I.svg('clock', 20)} Horario</button>
+        <button class="btn small ghost" id="pjHelp">${I.svg('bulb', 20)} ¿Qué hago?</button>
         <button class="btn small ghost" id="pjRobotsBtn">${I.svg('people', 20)} Robots <b class="num">${P.players.size}</b></button>
+        <a class="btn small ghost" id="pjDemo" href="/?muestra" target="_blank" rel="noopener">${I.svg('taller', 20)} Hacer una muestra</a>
         <button class="btn small ghost" id="pjNew">Clase nueva</button>
-        <button class="btn small ghost" id="pjSnd" aria-label="Sonido">${I.svg(App.S.sound ? 'soundon' : 'soundoff', 20)}</button>
-        <button class="btn small ghost" id="pjFull" aria-label="Pantalla completa">${I.svg('full', 20)}</button>
-      </div><span class="flash" hidden></span>`;
+        <button class="btn small ghost" id="pjSnd">${I.svg(App.S.sound ? 'soundon' : 'soundoff', 20)} Sonido ${App.S.sound ? 'sí' : 'no'}</button>
+        <button class="btn small ghost" id="pjFull">${I.svg('full', 20)} Pantalla completa</button>
+      </div></div><span class="flash" hidden></span>`;
+  }
+  /* One line that always says what happens next and when (or what to press). */
+  function statusLine() {
+    const v = S.view, i = ORDER.indexOf(P.phase), next = ORDER[i + 1];
+    if (P.phase === 'torneo') return 'La Copa está en juego. Cuando termina la final salen los premios solos.';
+    if (!next) return 'La clase terminó. Los premios salen solos; no hace falta tocar nada.';
+    const nx = v && v.steps.find((x) => x.at && hmToMin(x.at) > baNow() && ORDER.indexOf(x.id) > i);
+    if (v && !v.auto) return `Automático apagado: la clase espera. Cuando quieras, tocá «${NEXT_BTN[P.phase]}».`;
+    if (nx) return `${nx.at} empieza solo: ${LONG[nx.id]}. No hace falta tocar nada.`;
+    return 'No hace falta tocar nada: la clase sigue sola.';
+  }
+  function toggleHelp() {
+    const h = $('#help');
+    h.hidden = !h.hidden;
+    if (h.hidden) return;
+    h.innerHTML = `<div class="dr-head"><h2>${I.svg('bulb', 34)} ¿Qué hago?</h2><button class="btn small ghost" id="hpClose">${I.svg('x', 20)} Cerrar</button></div>
+      <p class="hp-now" id="hpNow"></p>
+      <ol><li><b>No hace falta tocar nada.</b> Con «Automático: sí» la clase avanza sola por horario.</li>
+        <li>Si querés adelantar, tocá <b>«Pasar ahora»</b>.</li>
+        <li><b>«Horario»</b> muestra los pasos con sus horas y deja cambiarlas.</li>
+        <li>Si apagás «Automático», vos mandás: tocá el <b>botón amarillo grande</b>.</li>
+        <li><b>«Robots»</b> sirve para cambiar un nombre o sacar un robot.</li>
+        <li><b>«Hacer una muestra»</b> abre una prueba que no entra a la clase.</li></ol>`;
+    $('#hpNow').textContent = statusLine();
+    $('#hpClose').addEventListener('click', toggleHelp);
   }
   $('#strip').addEventListener('click', async (e) => {
     const b = e.target.closest('button');
@@ -524,6 +556,8 @@
     if (b.id === 'pjNew') { confirmFor = 'nueva'; return drawStrip(); }
     if (b.id === 'pjRobotsBtn') return toggleDrawer();
     if (b.id === 'pjSched') return toggleSched();
+    if (b.id === 'pjHelp') return toggleHelp();
+    if (b.id === 'pjAuto') return putSched({ auto: !(S.view && S.view.auto) });
     if (b.id === 'pjSnd') { App.S.sound = !App.S.sound; App.save(); return drawStrip(); }
     if (b.id === 'pjFull') return toggleFull();
     if (b.dataset.no !== undefined) { confirmFor = null; return drawStrip(); }
@@ -694,7 +728,7 @@
     $('#scSave').hidden = false;
     $('#scReset').hidden = false;
   });
-  setInterval(() => { if (S.open) drawSched(); }, 5000);
+  setInterval(() => { if (S.open) drawSched(); const st = $('#stStatus'); if (st && S.view) st.textContent = statusLine(); }, 5000);
 
   /* ---------- boot ---------- */
   setInterval(() => {

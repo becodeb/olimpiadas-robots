@@ -68,7 +68,7 @@
           <div class="see-row" aria-label="Lo que ve tu robot">${App.seeChips(L.sit.f, m.mask)}</div>
           ${note}
           <div class="actions" role="group" aria-label="¿Qué tiene que hacer?">
-            ${C.ACTIONS.map((A) => `<button class="act ${guessed === A.id && !L.say ? 'guessed' : ''}" data-act="${A.id}" style="--c:${A.color};--ink-c:${A.ink}" ${busy ? 'disabled' : ''}>${I.act(A.id, tool, 34)}<b>${esc(C.actionLabel(A.id, tool))}</b></button>`).join('')}
+            ${C.ACTIONS.map((A) => `<button class="act ${guessed === A.id && !L.say ? 'guessed' : ''}" data-act="${A.id}" style="--c:${A.color};--ink-c:${A.ink}" ${busy ? 'disabled' : ''}>${I.act(A.id, tool, 34)}<b>${esc(C.actionLabel(A.id, tool))}</b>${I.cost(C.actionCost(A.id, tool), 15)}</button>`).join('')}
           </div>
           <div class="act-cap-row"><div class="act-cap" id="actCap" aria-live="polite"></div><button class="link" id="tourSkip" hidden>Saltar</button></div>
           ${n < 2 && !busy ? `<div class="hint">${I.svg('arrowdoodle', 40)}<span>tocá lo que tiene que hacer</span></div>` : ''}
@@ -123,12 +123,15 @@
     if (!el) return;
     if (!a) {
       el.className = 'act-cap faint';
+      el.style.color = '';
       el.textContent = touchOnly() ? 'Mantené apretado un botón para ver qué hace' : 'Pasá el mouse por un botón para ver qué hace';
       return;
     }
     const tool = App.S.robot.herramienta;
     el.className = 'act-cap';
-    el.innerHTML = `${I.act(a, tool, 26)}<b>${esc(C.actionLabel(a, tool))}:</b><span>${esc(CAPTION[captionKey(a)])}</span>`;
+    el.style.color = C.ACT[a].color;
+    const n = C.actionCost(a, tool);
+    el.innerHTML = `${I.act(a, tool, 26)}<b>${esc(C.actionLabel(a, tool))}:</b><span>${esc(CAPTION[captionKey(a)])} · ${C.COST_WORD[n]}</span>${I.cost(n, 16)}`;
   }
   function paintSitu() {
     ['#situCv', '#peekCv'].forEach((sel) => {
@@ -168,7 +171,16 @@
     hidePeek();
     const cv = $('#situCv');
     if (cv) { delete cv.dataset.pv; delete cv.dataset.pvFrame; }
+    markPreview(null);
     paintSitu();
+  }
+  /* The button that drives the preview lifts and glows, the others fade; the situation card and caption take its color. */
+  function markPreview(a) {
+    const box = $('.actions'), hero = $('.hero-card'), root = $('#v-entrenar');
+    if (box) box.classList.toggle('pv-on', !!a);
+    $$('.act', box || document).forEach((b) => b.classList.toggle('pv-this', !!a && b.dataset.act === a));
+    if (hero) { hero.classList.toggle('pv-ring', !!a); hero.style.setProperty('--pc', a ? C.ACT[a].color : ''); }
+    if (!a) { const cap = $('#actCap'); if (cap) cap.style.color = ''; if (root) App.setScoreBat(root, L.sit ? L.sit.f[C.FI.bat] : 1); }
   }
   /* Plays the simulated 1.6 s of `a` on the situation canvas. o: { once, rate, onEnd }. Loops while hovered. */
   function startPreview(a, o) {
@@ -181,6 +193,7 @@
     L.pv = pv;
     cv.dataset.pv = a;
     setCaption(a);
+    markPreview(a);
     const rc = cv.getBoundingClientRect();
     if (o.touch && (rc.top < 60 || rc.bottom > window.innerHeight)) showPeek();
     const last = frames.length - 1;
@@ -188,6 +201,7 @@
       pv.idx = last;
       cv.dataset.pvFrame = last;
       paintSitu();
+      App.setScoreBat($('#v-entrenar'), frames[last].bat);
       if (o.once && o.onEnd) setTimeout(() => L.pv === pv && o.onEnd(), 1400);
       return;
     }
@@ -197,8 +211,8 @@
       const el = ((now - t0) / 1000) * rate;
       if (o.once && el >= dur + 0.1 * rate) { L.pvRaf = 0; return o.onEnd && o.onEnd(); }
       const tt = o.once ? Math.min(el, dur) : Math.min(el % (dur + 0.6), dur);
-      const idx = Math.min(last, Math.floor(tt * 30));
-      if (idx !== pv.idx) { pv.idx = idx; cv.dataset.pvFrame = idx; paintSitu(); }
+      const idx = Math.max(0, Math.min(last, Math.floor(tt * 30)));
+      if (idx !== pv.idx) { pv.idx = idx; cv.dataset.pvFrame = idx; paintSitu(); App.setScoreBat($('#v-entrenar'), frames[idx].bat); }
       L.pvRaf = requestAnimationFrame(tick);
     };
     paintSitu();

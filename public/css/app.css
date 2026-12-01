@@ -491,3 +491,23 @@ pre.code .k { color: #FF9CC8; } pre.code .c { color: #A39FC2; } pre.code .f { co
 .demo-tag span { color: var(--ink-2); font-size: 14px; }
 @media (max-width: 720px) { .demo-tag span { display: none; } .demo-tag { bottom: 6px; left: 6px; } }
 .clean { font-family: var(--f-display); font-size: 24px; color: #1F7A47; background: #E3F4E9; border: 2.5px solid var(--ink); border-radius: 12px; padding: 2px 14px; transform: rotate(-1deg); }
+
+/* ---------- energy cost of an action: three little bolts, the solid ones are what it takes out of the battery ---------- */
+.cost { display: inline-flex; gap: 1px; background: rgba(255, 255, 255, .92); border: 2px solid var(--ink); border-radius: 999px; padding: 0 5px; line-height: 0; }
+.cost-b { fill: transparent; stroke: #8E8A9A; stroke-width: 2.2; opacity: .55; }
+.cost-b.on { fill: #FFC53D; stroke: var(--ink); stroke-width: 2.6; opacity: 1; }
+.act .cost { margin-top: 1px; }
+.act-cap .cost { margin-left: 6px; flex: none; }
+.act-cap { transition: color .15s; }
+.act-cap.faint { color: var(--ink-2); }
+
+/* ---------- while a preview plays: its button lifts and glows, the rest fade, the situation card takes its color ---------- */
+.actions .act { transition: transform .15s, box-shadow .15s, opacity .15s, filter .15s; }
+.actions.pv-on .act:not(.pv-this) { opacity: .4; filter: grayscale(.85); }
+.actions.pv-on .act.pv-this { transform: scale(1.06); border-width: 4.5px; box-shadow: 3px 3px 0 var(--ink), 0 0 0 7px color-mix(in srgb, var(--c) 38%, transparent), 0 0 18px 8px color-mix(in srgb, var(--c) 45%, transparent); position: relative; z-index: 2; }
+.hero-card { transition: outline-color .15s; }
+.hero-card.pv-ring { outline: 4px solid var(--pc); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) {
+  .actions .act { transition: opacity .15s, filter .15s; }
+  .actions.pv-on .act.pv-this { transform: none; }
+}

@@ -120,3 +120,16 @@ test('Chispa keeps her look and name and is a deterministic duel opponent', () =
   assert.deepEqual(a, b);
   assert.ok(Core.validateRobot({ ...Core.SPARRING.look, ...Core.SPARRING.spec, name: 'Chispa' }).ok);
 });
+
+test('action energy cost (0-3 bolts) comes from the drain model', () => {
+  const c = (a, t) => Core.actionCost(a, t);
+  assert.equal(c('esperar'), 0);
+  assert.equal(c('centro'), 1);
+  assert.equal(c('rodear'), 1);
+  assert.equal(c('esquivar'), 1);
+  assert.equal(c('empujar'), 3);
+  assert.equal(c('herramienta', 'paragolpes'), 3);
+  assert.equal(c('herramienta', 'pala'), 2);
+  assert.equal(c('herramienta', 'brazo'), 2);
+  assert.ok(c('empujar') > c('centro') && c('centro') > c('esperar'));
+});

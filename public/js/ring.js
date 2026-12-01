@@ -823,7 +823,7 @@
       ${fixed ? `<div class="note ok"><b>¡Anotado!</b> Le enseñaste ${App.actChip(fixed, tool)}${rep.note ? `<div class="small">${esc(rep.note)}</div>` : ''}</div>
         <div class="row"><button class="btn go big" id="rematch">¡Revancha!</button></div>`
       : `<h3 class="ask-q">¿Qué tendría que haber hecho?</h3>
-        <div class="fixes">${C.ACTIONS.map((A) => `<button class="act small" data-fix="${A.id}" style="--c:${A.color};--ink-c:${A.ink}" ${full ? 'disabled' : ''}>${I.act(A.id, tool, 28)}<b>${esc(C.actionLabel(A.id, tool))}</b></button>`).join('')}</div>
+        <div class="fixes">${C.ACTIONS.map((A) => `<button class="act small" data-fix="${A.id}" style="--c:${A.color};--ink-c:${A.ink}" ${full ? 'disabled' : ''}>${I.act(A.id, tool, 28)}<b>${esc(C.actionLabel(A.id, tool))}</b>${I.cost(C.actionCost(A.id, tool), 14)}</button>`).join('')}</div>
         <div class="row">${full ? '<button class="btn small" id="fullOpen">Borrar una jugada</button>' : ''}<button class="btn small ghost" id="okFine">${I.svg('check', 20)}Estuvo bien</button></div>`}`;
     $$('canvas[data-rex]').forEach((cv) => {
       const e = S.examples.find((x) => x.id === +cv.dataset.rex);
