@@ -20,8 +20,9 @@ always finish by 13:40 (or 2 min before); kids may continue alone; times editabl
 - Demo mode: "Hacer una muestra" opens the student app in demo mode; never registers in the class.
 - Post-fight training only when there is something to fix (user 2026-12-01): Chispa becomes a little
   torero (waits near the edge, dodges when attacked) so a push-only robot usually loses the first time;
-  "corregí" mission/CTA appears only after a lost duel or a lost round, opening that exact moment;
-  a clean win celebrates and moves on (replay optional). Same rule for league, classmates and Copa.
+  correcting is ALWAYS possible ("Ver por qué" after any fight, win or loss), but the MANDATORY
+  tutorial/mission step to correct appears only after a lost duel or a lost round, opening that exact
+  moment; a clean win celebrates and moves on. Same rule for league, classmates and Copa.
 - Battery must matter (user 2026-12-01): drain by effort (idle ~0, driving low, pushing in contact high,
   tool use a big chunk, embestida the most), persists across the duel's rounds; chica ≈ 25 s of nonstop
   pushing, grande ≈ 50 s. Below 20 % the robot gets slow/weak; at 0 it barely moves. In the ring: big
