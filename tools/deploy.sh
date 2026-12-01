@@ -4,7 +4,7 @@
 # Needs ~/.credentials/coolify-becode.env (COOLIFY_API_URL, COOLIFY_API_TOKEN); never printed.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-APP=qgfwouphbkieqh3tarkvjtyo
+APP=jxt7n1dtcq0odvgqot5daces
 git push -q origin HEAD
 set -a; . ~/.credentials/coolify-becode.env; set +a
 python3 - "$APP" <<'PY'

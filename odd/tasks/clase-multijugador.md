@@ -39,8 +39,8 @@ Class creation through the public API is disabled.
 ## Constraints
 - No real student names stored. Teacher can remove/rename an inappropriate robot name.
 - Never depends on the projector: everything is visible on each student's screen.
-- No push to GitHub (user decision); deploy with the code embedded in a Coolify Dockerfile
-  (same pattern as imagen-del-dia).
+- Code lives in the PRIVATE repo becodeb/olimpiadas-robots (user approved 2026-12-01); Coolify builds
+  branch feat/clase-multijugador with the root Dockerfile using its own deploy key.
 - Node 22, no npm dependencies on the server (http + fs only). Shared `core.js` runs in browser and server.
 
 ## Route / TDD
@@ -52,7 +52,7 @@ Class creation through the public API is disabled.
 - [x] T1 Server + recordings (delegated writer: 2+ non-trivial files) — done: 6a8c8b5, 40f2b52, 5e97494; `npm test` 17/17 (parent spot check) — `server/`, `public/core.js` recording API, `node --test`.
 - [x] T2 Hand-drawn visual system + intuitive solo flow (delegated writer) — done: 56dead8, 3d0f5d9; e2e-solo 17/17 ok (parent re-ran with real fonts: only 2 console 404s, to fix in T3); npm test 17/17.
 - [x] T3 Class features in the student app + projector page (delegated writer) — done: 772b9d4..0b9d599; npm test 29/29 (parent spot check); e2e-clase 36/36, e2e-solo ok.
-- [x] T4 Dockerfile + Coolify deploy at olimpiadas.becode.com.ar (inline: deploy actions). App created 2026-11-30 (uuid qgfwouphbkieqh3tarkvjtyo, /data volume, labels fixed to port 3000); placeholder live, healthz 200. Redeploy: `tools/deploy.sh`. Coolify caps the Dockerfile at ~98 KB (one shell arg, base64'd): bundle is esbuild-minified + brotli + Z85 → 96 KB, right at the limit; e2e-solo and e2e-clase pass against that exact minified tree (deploy/app). Long-term: build from a git repo instead (needs the user's OK to push).
+- [x] T4 Dockerfile + Coolify deploy at olimpiadas.becode.com.ar (inline: deploy actions). App created 2026-11-30 (uuid qgfwouphbkieqh3tarkvjtyo, /data volume, labels fixed to port 3000); placeholder live, healthz 200. Redeploy: `tools/deploy.sh`. Coolify caps the Dockerfile at ~98 KB (one shell arg, base64'd): bundle is esbuild-minified + brotli + Z85 → 96 KB, right at the limit; e2e-solo and e2e-clase pass against that exact minified tree (deploy/app). → Superseded 2026-12-01: new git-based app `olimpiadas` uuid jxt7n1dtcq0odvgqot5daces (deploy key my5ukdxtt8bzmdaew26vqa3j, /data volume, TEACHER_KEY env, labels on port 3000); old app qgfwouphbkieqh3tarkvjtyo stopped, domain moved to an sslip placeholder (not deleted). `tools/deploy.sh` = push + deploy.
 - [~] T5 Live verification — partial: live smoke OK (student joins class, teacher key 200 / bad key 403, no console errors), then class reset to a clean `llegada`. Full class flow verified only locally on the deployed bundle; not yet with real students.
 
 ## Acceptance criteria
@@ -66,4 +66,4 @@ Class creation through the public API is disabled.
 - Engram mirror `odd/clase-multijugador/tasks`: PENDING (mem_save returned ambiguous_project for olimpiadas-robots).
 
 ## Next step
-User tries it; decide on a git repo for deploys (Dockerfile size ceiling).
+User tries it in class. Optional: delete the stopped old Coolify app (user decision).
