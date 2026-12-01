@@ -87,9 +87,9 @@ test('PUT brain: auth, validation and name uniqueness', async (t) => {
   assert.equal(ok.status, 200);
   assert.equal(ok.json.nEx, TORNADO.examples.length);
 
-  const many = Array.from({ length: 26 }, (_, i) => ({ id: i, f: [0, 0, 0, 0, 0, 0.5, 0.5, 0.5], a: 'empujar' }));
+  const many = Array.from({ length: 41 }, (_, i) => ({ id: i, f: [0, 0, 0, 0, 0, 0.5, 0.5, 0.5], a: 'empujar' }));
   assert.equal((await s.api('PUT', url, { key: a.key, body: { robot: a.robot, examples: many } })).status, 400);
-  assert.equal((await s.api('PUT', url, { key: a.key, body: { robot: a.robot, examples: many.slice(0, 25) } })).status, 200);
+  assert.equal((await s.api('PUT', url, { key: a.key, body: { robot: a.robot, examples: many.slice(0, 40) } })).status, 200);
   const heavy = { ...a.robot, traccion: 'orugas', herramienta: 'paragolpes', bateria: 'grande' };
   const w = await s.api('PUT', url, { key: a.key, body: { robot: heavy, examples: [] } });
   assert.equal(w.status, 400);

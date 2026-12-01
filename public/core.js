@@ -33,7 +33,7 @@
     return RING_R - (RING_R - RING_MIN_R) * e * e * (3 - 2 * e);
   }
   const DECIDE_EVERY = 0.3; // s
-  const BUDGET = 25;
+  const BUDGET = 40;
   const LIMITS = { weight: 800, pins: 5 };
 
   /* ---------- Parts ---------- */
