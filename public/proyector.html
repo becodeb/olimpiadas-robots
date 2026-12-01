@@ -3,9 +3,34 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Olimpíadas de Robots — proyector</title>
+<meta name="color-scheme" content="light">
+<title>Olimpíadas de Robots — Proyector</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat+Brush&family=Patrick+Hand&display=swap">
+<link rel="stylesheet" href="css/app.css?v=__V__">
+<link rel="stylesheet" href="css/clase.css?v=__V__">
+<link rel="stylesheet" href="css/proyector.css?v=__V__">
 </head>
-<body>
-<h1>Proyector — en construcción</h1>
+<body class="proj">
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <filter id="wobble" x="-5%" y="-5%" width="110%" height="110%"><feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="2" seed="4" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="1.7"/></filter>
+</svg>
+<!-- the shared app scripts expect these nodes; the projector never shows them -->
+<button id="soundBtn" hidden></button><div id="toast" hidden></div><div id="modal" hidden></div><aside id="sheet" hidden></aside><div id="nav" hidden></div>
+<main id="stage" aria-live="polite"></main>
+<div id="pjFloaters" aria-hidden="true"></div>
+<canvas id="confetti" aria-hidden="true"></canvas>
+<aside id="drawer" hidden aria-label="Robots de la clase"></aside>
+<footer id="strip"></footer>
+<div id="keyGate" hidden></div>
+<script src="core.js?v=__V__"></script>
+<script src="js/icons.js?v=__V__"></script>
+<script src="draw.js?v=__V__"></script>
+<script src="js/state.js?v=__V__"></script>
+<script src="js/ring.js?v=__V__"></script>
+<script src="js/classkit.js?v=__V__"></script>
+<script src="js/proyector.js?v=__V__"></script>
 </body>
 </html>
