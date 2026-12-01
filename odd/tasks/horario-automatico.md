@@ -18,6 +18,10 @@ always finish by 13:40 (or 2 min before); kids may continue alone; times editabl
 - Teacher panel: timeline with current step highlighted and a recommendation line.
 - Awards reveal auto-advances on the projector when nobody clicks.
 - Demo mode: "Hacer una muestra" opens the student app in demo mode; never registers in the class.
+- Post-fight training only when there is something to fix (user 2026-12-01): Chispa becomes a little
+  torero (waits near the edge, dodges when attacked) so a push-only robot usually loses the first time;
+  "corregí" mission/CTA appears only after a lost duel or a lost round, opening that exact moment;
+  a clean win celebrates and moves on (replay optional). Same rule for league, classmates and Copa.
 
 ## Route / TDD
 Delegated direct (server + projector + student app). TDD off; RDD off.
@@ -27,7 +31,8 @@ Queued after `acciones-claras` (same files: proyector.js, copa.js).
 - [ ] H1 Server schedule + Copa time budget + tests
 - [ ] H2 Teacher panel timeline/recommendation/editor + auto awards
 - [ ] H3 Demo mode in the student app
-- [ ] H4 Deploy and live check
+- [ ] H4 Chispa as a beatable-but-tricky sparring + correction only after losses
+- [ ] H5 Deploy and live check
 
 ## Progress
 - 2026-12-01: document created; waiting for the acciones-claras writer to finish.
