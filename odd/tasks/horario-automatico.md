@@ -17,6 +17,10 @@ always finish by 13:40 (or 2 min before); kids may continue alone; times editabl
   and gaps if needed. Premios start when the final ends, never later than the scheduled time.
 - Teacher panel: timeline with current step highlighted and a recommendation line.
 - Awards reveal auto-advances on the projector when nobody clicks.
+- Self-explanatory teacher panel (user 2026-12-01): every control labelled with text, a "¿Qué hago?" card,
+  a status line saying what happens next and when; if a press is expected, one loud explicit button.
+- Energy cost visible on action buttons (training + replay) as 0–3 bolts from the real drain model,
+  in the hover caption, and the scoreboard battery drops during the preview.
 - Demo mode: "Hacer una muestra" opens the student app in demo mode; never registers in the class.
 - Post-fight training only when there is something to fix (user 2026-12-01): Chispa becomes a little
   torero (waits near the edge, dodges when attacked) so a push-only robot usually loses the first time;
