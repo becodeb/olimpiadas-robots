@@ -4,6 +4,7 @@
   'use strict';
   const App = window.App, C = App.C, D = App.D, I = window.Icons, K = window.ClassKit, Net = App.Net;
   const { $, $$, esc } = App;
+  if (App.demo) return; // the demo has no class, so no Copa
 
   const Cup = { sig: '', nowSig: '', pathSig: '', noteSig: '', showAll: false, theater: null, theaterId: null, recs: new Map(), loading: new Set(), pick: {}, cheerLock: 0, settleAsked: new Set() };
   const CHEERS = [

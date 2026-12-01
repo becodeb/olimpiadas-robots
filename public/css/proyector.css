@@ -185,3 +185,6 @@ body.proj h1, body.proj h2 { font-family: var(--f-display); font-weight: 400; ma
 .sc-foot .btn .flip { transform: rotate(180deg); }
 .sc-err { color: #B3202A; font-size: 1.25rem; flex: 1; }
 .sc-foot .link { margin-left: auto; font-size: 1.15rem; }
+
+#drawer .dr-demo { display: flex; align-items: center; justify-content: center; gap: .5rem; margin-top: .5rem; font-size: 1.35rem; text-decoration: none; }
+#drawer .dr-note { margin: .4rem 0 0; font-size: 1rem; color: var(--ink-2); }

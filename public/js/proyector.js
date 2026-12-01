@@ -554,6 +554,8 @@
     if (d.hidden) return;
     const list = sorted().sort((a, b) => a.robot.name.localeCompare(b.robot.name, 'es'));
     d.innerHTML = `<div class="dr-head"><h2>Robots</h2><button class="btn small ghost" id="drClose" aria-label="Cerrar">${I.svg('x', 22)}</button></div>
+      <a class="btn go dr-demo" href="/?muestra" target="_blank" rel="noopener">${I.svg('bulb', 24)} Hacer una muestra</a>
+      <p class="dr-note">Se abre en otra pestaña. El robot de la muestra no entra a la clase: nadie lo ve ni lo desafía.</p>
       <ul>${list.map((p) => `<li data-pid="${p.id}"><canvas data-pl="${p.id}" aria-hidden="true"></canvas><input value="${esc(p.robot.name)}" maxlength="${C.NAME_MAX}" aria-label="Nombre de ${esc(p.robot.name)}">
         <button class="btn small" data-rename="${p.id}">Cambiar</button><button class="btn small ghost" data-del="${p.id}">${armed === p.id ? '¿Seguro?' : I.svg('trash', 20)}</button></li>`).join('') || '<li class="muted">Todavía no entró nadie.</li>'}</ul>`;
     $$('#drawer canvas').forEach((cv) => D.portrait(cv, P.players.get(cv.dataset.pl).robot, { fit: 27 }));

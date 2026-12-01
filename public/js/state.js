@@ -2,8 +2,10 @@
 (function () {
   'use strict';
   const C = window.Core, D = window.Draw;
+  /* "/?muestra": a demo for the teacher. It never joins the class, never syncs and keeps its own saved robot. */
+  const DEMO = /[?&]muestra(?:[=&#]|$)/.test(location.search);
   const App = (window.App = {
-    C, D,
+    C, D, demo: DEMO,
     mode: 'solo', // 'solo' | 'clase' (class module flips this and adds missions / the hidden "Clase" tab)
     Net: null, // class module plugs in here
     view: 'taller',
@@ -26,7 +28,7 @@
   Object.assign(App, { $, $$, esc, pct });
 
   /* ---------- state ---------- */
-  const KEY = 'olimpiadas-v2';
+  const KEY = DEMO ? 'olimpiadas-v2-muestra' : 'olimpiadas-v2';
   const DEFAULT_NAME = 'Robotín';
   function defaultState() {
     return {
@@ -46,6 +48,7 @@
   } catch (e) { /* storage unavailable: start fresh */ }
   App.S = S;
   App.DEFAULT_NAME = DEFAULT_NAME;
+  App.STORE_KEY = KEY;
   App.save = function () {
     try { localStorage.setItem(KEY, JSON.stringify(App.S)); } catch (e) { /* ignore */ }
   };
@@ -77,6 +80,16 @@
     App.save();
     App.changeHooks.forEach((fn) => { try { fn(); } catch (e) { console.error(e); } });
   };
+
+  if (DEMO) {
+    document.title = 'Muestra · ' + document.title;
+    const tag = document.createElement('div');
+    tag.id = 'demoTag';
+    tag.className = 'demo-tag';
+    tag.setAttribute('role', 'note');
+    tag.innerHTML = window.Icons.svg('bulb', 22) + '<b>Modo muestra</b><span>no entra a la clase</span>';
+    document.body.appendChild(tag);
+  }
 
   /* ---------- sound (WebAudio, starts after the first interaction) ---------- */
   const Snd = (App.Snd = {

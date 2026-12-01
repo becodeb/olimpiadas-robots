@@ -3,7 +3,7 @@
   'use strict';
   const App = window.App, C = App.C, D = App.D, I = window.Icons;
   const { $, $$, esc, pct } = App;
-  const TOUR_KEY = 'olimpiadas-tour-v1';
+  const TOUR_KEY = App.demo ? 'olimpiadas-tour-v1-muestra' : 'olimpiadas-tour-v1';
   const L = { pv: null, pvRaf: 0, tour: null, tourT: 0, lpT: 0, tourShown: false, sit: null, pending: null, anim: false, mood: 'neutral', say: null, tab: 'mapa', seed: 1, pulse: null, doubtPlayed: false };
 
   const TUTO_SITS = [

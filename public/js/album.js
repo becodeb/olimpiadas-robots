@@ -114,7 +114,7 @@
     $('#resetAll').addEventListener('click', () => App.modal(
       '<h3 class="modal-t">¿Borrar todo?</h3><p>Se borran tu robot, tus jugadas y tus figuritas.</p><div class="row center"><button class="btn" id="yesReset">Sí, borrar</button><button class="btn go" data-close>Cancelar</button></div>',
       (mm, close) => $('#yesReset', mm).addEventListener('click', () => {
-        try { localStorage.removeItem('olimpiadas-v2'); } catch (e) { /* ignore */ }
+        try { localStorage.removeItem(App.STORE_KEY); } catch (e) { /* ignore */ }
         App.reset();
         close();
         location.reload();

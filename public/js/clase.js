@@ -5,6 +5,7 @@
   'use strict';
   const App = window.App, C = App.C, D = App.D, I = window.Icons, K = window.ClassKit;
   const { $, $$, esc } = App;
+  if (App.demo) return; // the demo ("/?muestra") never looks for the class: no registration, no sync, no events
 
   const Net = (App.Net = {
     code: null, phase: null, avisoEndsAt: null, players: new Map(), feed: [], duels: [], classExamples: 0,

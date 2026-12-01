@@ -517,6 +517,8 @@ export function createServer(opts = {}) {
 
   route('POST', '/api/clases/:code/jugadores', ({ params, body }) => {
     const cls = getClass(params.code);
+    // a demo ("Hacer una muestra") must never be a player: refuse it even if some client forgets to stay out
+    if (body.demo === true || body.muestra === true || (body.robot && (body.robot.demo === true || body.robot.muestra === true))) fail(403, 'La muestra no entra a la clase.');
     if (Object.keys(cls.players).length >= MAX_PLAYERS) fail(409, 'La clase ya está llena.');
     const robot = checkRobot(body.robot);
     robot.name = uniqueName(robot.name, takenNames(cls));
@@ -538,6 +540,7 @@ export function createServer(opts = {}) {
   route('PUT', '/api/clases/:code/jugadores/:id', ({ params, req, body }) => {
     const cls = getClass(params.code);
     const p = authPlayer(cls, params.id, req);
+    if (body.demo === true || body.muestra === true) fail(403, 'La muestra no entra a la clase.');
     if (cls.phase === 'torneo') fail(409, 'La Copa ya empezó: tu robot quedó como estaba.');
     const robot = checkRobot(body.robot);
     const ex = Core.validateExamples(body.examples);

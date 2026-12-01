@@ -464,3 +464,9 @@ pre.code .k { color: #FF9CC8; } pre.code .c { color: #A39FC2; } pre.code .f { co
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
+
+/* ---------- demo mode ("/?muestra"): a small taped note that stays on screen ---------- */
+.demo-tag { position: fixed; left: 10px; bottom: 10px; z-index: 90; display: flex; align-items: center; gap: 6px; background: #FFE14D; border: 2.5px solid var(--ink); border-radius: 6px 16px 8px 14px / 14px 8px 16px 6px; box-shadow: 3px 3px 0 var(--ink); padding: 2px 12px 2px 8px; transform: rotate(-2deg); font-size: 16px; pointer-events: none; }
+.demo-tag b { font-family: var(--f-display); font-weight: 400; font-size: 20px; }
+.demo-tag span { color: var(--ink-2); font-size: 14px; }
+@media (max-width: 720px) { .demo-tag span { display: none; } .demo-tag { bottom: 6px; left: 6px; } }

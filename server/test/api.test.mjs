@@ -293,3 +293,18 @@ test('request bodies over 64 KB get 413; bad JSON gets 400', async (t) => {
   assert.equal((await s.api('GET', '/api/nada')).status, 404);
   assert.equal((await s.api('DELETE', '/api/clases')).status, 405);
 });
+
+test('demo mode: a registration that carries the demo flag is refused and the class stays empty', async (t) => {
+  const s = await start();
+  t.after(s.close);
+  const robot = robotOf(TORNADO, 'Muestra');
+  for (const body of [{ robot, demo: true }, { robot, muestra: true }, { robot: { ...robot, demo: true } }]) {
+    const r = await s.api('POST', `/api/clases/${s.code}/jugadores`, { body });
+    assert.equal(r.status, 403, JSON.stringify(body).slice(0, 40));
+  }
+  assert.equal((await s.api('GET', `/api/clases/${s.code}`)).json.players.length, 0);
+  const ok = await s.api('POST', `/api/clases/${s.code}/jugadores`, { body: { robot } });
+  assert.equal(ok.status, 201);
+  const put = await s.api('PUT', `/api/clases/${s.code}/jugadores/${ok.json.id}`, { key: ok.json.key, body: { robot: ok.json.robot, examples: TORNADO.examples, demo: true } });
+  assert.equal(put.status, 403);
+});
