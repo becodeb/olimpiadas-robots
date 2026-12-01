@@ -46,8 +46,11 @@
   /* Correcting is ALWAYS possible ("Ver por qué" after any fight), but it only becomes THE mission after a lost duel
      or a lost round. A clean win celebrates and moves on. flags.pendingFix = { opp, name, fixed } lives from the lost
      fight until the next fight against anybody (league, classmate or Copa replay alike). */
-  App.setPendingFix = function (lostAny, opp, name) {
-    App.S.flags.pendingFix = lostAny ? { opp, name, fixed: false } : null;
+  App.setPendingFix = function (lostAny, opp, name, won) {
+    const pf = App.S.flags.pendingFix;
+    const rematch = !!pf && pf.fixed && pf.opp === opp && pf.name === name; // the fight after a correction
+    // a rematch won (any score) closes the loop; a rematch lost points at the new key moment again
+    App.S.flags.pendingFix = lostAny && !(rematch && won) ? { opp, name, fixed: false } : null;
   };
   App.markFixed = function () {
     const pf = App.S.flags.pendingFix;
@@ -59,7 +62,7 @@
     const drop = () => { App.S.flags.pendingFix = null; App.changed(); };
     return {
       id: 'corregir', modes: ['solo', 'clase'],
-      text: () => (pf.fixed ? '¡Probá la revancha con ' + pf.name + '!' : 'Mirá por qué perdió y corregilo'),
+      text: () => (pf.fixed ? '¡Revancha con ' + pf.name + '!' : 'Mirá por qué perdió y corregilo'),
       btn: () => (pf.fixed ? '¡Revancha!' : 'Ver y corregir'),
       act: () => {
         if (pf.fixed) {

@@ -427,7 +427,7 @@
     const w = rec.winner === meIdx ? 1 : rec.winner === 1 - meIdx ? -1 : 0;
     if (w === 1) App.Snd.fanfare(); else App.Snd.sad();
     const clean = w === 1 && !rec.rounds.some((r) => r.winner === 1 - meIdx);
-    App.setPendingFix(!clean, last.oppId, rec.names[1 - meIdx]); // same rule as the league: a clean win moves on
+    App.setPendingFix(!clean, last.oppId, rec.names[1 - meIdx], w === 1); // same rule as the league: a clean win moves on
     const card = $('#arenaCard');
     if (!card) return;
     const label = w === 1 ? '¡GANASTE!' : w === -1 ? 'PERDISTE' : 'EMPATE';

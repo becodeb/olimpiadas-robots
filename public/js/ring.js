@@ -661,7 +661,7 @@
     const lostRounds = rec.rounds.filter((r) => r.winner === 1).length;
     lg.attempts.push({ w, score: rec.wins.slice(), sig, n: S.examples.length, lr: lostRounds });
     const clean = w === 1 && !lostRounds; // a clean win celebrates and moves on; anything else is worth a look
-    App.setPendingFix(!clean, id, rec.names[1]);
+    App.setPendingFix(!clean, id, rec.names[1], w === 1);
     S.history.push({ opp: id, w, n: S.examples.length });
     rec.rounds.forEach((r) => {
       if (r.winner === 0 && r.cause === 'ole') S.flags.ole = true;
