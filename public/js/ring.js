@@ -492,6 +492,7 @@
     R.mode = 'duelo';
     const me = o.me === undefined ? 0 : o.me;
     const host = o.host || $('#v-ring');
+    const $h = (sel) => host.querySelector(sel), $$h = (sel) => Array.from(host.querySelectorAll(sel));
     host.innerHTML = `
       <div class="duel ${o.big ? 'big' : ''}">
         <div class="card tape arena-card" id="arenaCard">
@@ -505,41 +506,41 @@
             <div class="cmt-tools">${o.back ? `<button class="btn small ghost" id="toLeague" aria-label="Volver">${I.svg('back', 18)}${esc(o.backLabel || 'Volver')}</button>` : ''}${o.clock ? '' : `<button class="btn small ghost" id="spd" aria-pressed="false" aria-label="Velocidad doble">${I.svg('fast', 20)}×2</button>`}<button class="btn small ghost" id="mute" aria-label="Sonido">${I.svg(App.S.sound ? 'soundon' : 'soundoff', 20)}</button></div></div>
         </div>
       </div>`;
-    D.portrait($('#sbA'), rec.looks[0], { fit: 26 });
-    D.portrait($('#sbB'), rec.looks[1], { fit: 26, heading: Math.PI });
+    D.portrait($h('#sbA'), rec.looks[0], { fit: 26 });
+    D.portrait($h('#sbB'), rec.looks[1], { fit: 26, heading: Math.PI });
     let lastKey = '';
-    const th = new Theater($('#ringCv'), rec, {
+    const th = new Theater($h('#ringCv'), rec, {
       me, clock: o.clock, big: o.big,
-      onComment: (t) => { const el = $('#comment'); if (el) { el.textContent = t; App.wiggle(el, 'bounce'); } },
+      onComment: (t) => { const el = $h('#comment'); if (el) { el.textContent = t; App.wiggle(el, 'bounce'); } },
       onHud: (t) => {
         const w = t.winsSoFar();
         const left = Math.max(0, Math.ceil(C.ROUND_TIME - t.rt));
         const key = `${left}|${w}`;
         if (key === lastKey) return;
         lastKey = key;
-        const clk = $('#clock');
+        const clk = $h('#clock');
         if (!clk) return;
         clk.textContent = left;
-        $$('#pipsA i').forEach((p, i) => p.classList.toggle('on', w[0] > i));
-        $$('#pipsB i').forEach((p, i) => p.classList.toggle('on', w[1] > i));
+        $$h('#pipsA i').forEach((p, i) => p.classList.toggle('on', w[0] > i));
+        $$h('#pipsB i').forEach((p, i) => p.classList.toggle('on', w[1] > i));
       },
       onEnd: () => { R.theater = null; if (o.onEnd) o.onEnd(rec); },
     });
     R.theater = th;
     th.start();
-    const spd = $('#spd');
+    const spd = $h('#spd');
     if (spd) spd.addEventListener('click', () => {
       th.speed = th.speed === 1 ? 2 : 1;
       spd.setAttribute('aria-pressed', th.speed === 2);
       spd.classList.toggle('on', th.speed === 2);
     });
-    $('#mute').addEventListener('click', () => {
+    $h('#mute').addEventListener('click', () => {
       App.S.sound = !App.S.sound;
       App.save();
-      $('#mute').innerHTML = I.svg(App.S.sound ? 'soundon' : 'soundoff', 20);
+      $h('#mute').innerHTML = I.svg(App.S.sound ? 'soundon' : 'soundoff', 20);
       App.renderNav();
     });
-    const back = $('#toLeague');
+    const back = $h('#toLeague');
     if (back) back.addEventListener('click', () => { stopAll(); o.back(); });
     return th;
   }

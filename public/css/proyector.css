@@ -72,13 +72,13 @@ body.proj h1, body.proj h2 { font-family: var(--f-display); font-weight: 400; ma
 .pj-rank { padding: .7rem 1.2rem; overflow: hidden; }
 .pj-rank h2, .pj-feed h2 { font-size: 1.9rem; display: flex; align-items: center; gap: .5rem; margin-bottom: .2rem; }
 .pj-rank ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: .15rem; }
-.pj-rank li { display: flex; align-items: center; gap: .6rem; border-bottom: 2px dotted #BDB69C; padding: .05rem 0; }
+.pj-rank li { display: flex; align-items: center; gap: .6rem; border-bottom: 2px dotted #BDB69C; padding: 0; line-height: 1; }
 .pj-rank li.podium .nm { font-size: 1.8rem; }
 .pj-rank .pos { font-family: var(--f-display); font-weight: 400; font-size: 2rem; width: 2.2rem; text-align: center; }
 .pj-rank canvas { width: 2.6rem; height: 2.3rem; flex: none; }
 .pj-rank .nm { flex: 1; font-family: var(--f-display); font-size: 1.6rem; line-height: 1.1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pj-rec { display: inline-flex; align-items: center; gap: .15rem; font-family: var(--f-display); font-size: 1.5rem; }
-.pj-rec .res { margin-left: .4rem; width: 1.5rem; height: 1.5rem; font-size: 1rem; }
+.pj-rec { display: inline-flex; align-items: center; gap: .15rem; font-family: var(--f-display); font-size: 1.3rem; }
+.pj-rec .res { margin-left: .4rem; width: 1.3rem; height: 1.3rem; font-size: .9rem; line-height: 1; }
 .pj-rec .res:first-child { margin-left: 0; }
 .pj-rank .hv { display: inline-flex; align-items: center; color: var(--pink); font-family: var(--f-display); font-size: 1.6rem; }
 .pj-side { display: flex; flex-direction: column; gap: 1rem; min-height: 0; }
