@@ -22,7 +22,7 @@ const BASE = `http://127.0.0.1:${PORT}`;
 const KEY = 'test';
 const server = spawn('node', ['server/server.mjs'], {
   cwd: root, stdio: 'ignore',
-  env: { ...process.env, PORT: String(PORT), DATA_DIR: mkdtempSync(path.join(tmpdir(), 'olimp-clase-')), TEACHER_KEY: KEY, TORNEO_BET_MS: '9000', AVISO_MS: '3000', TORNEO_REVEAL_MS: '1800', TORNEO_GAP_MS: '3500', TORNEO_LEAD_MS: '2500' },
+  env: { ...process.env, PORT: String(PORT), DATA_DIR: mkdtempSync(path.join(tmpdir(), 'olimp-clase-')), TEACHER_KEY: KEY, AUTO_SCHEDULE: '0', TORNEO_BET_MS: '9000', AVISO_MS: '3000', TORNEO_REVEAL_MS: '1800', TORNEO_GAP_MS: '3500', TORNEO_LEAD_MS: '2500' },
 });
 const errors = [];
 let failed = false;
@@ -112,6 +112,34 @@ try {
   check(pl.length === 10, `10 robots in the class (${pl.length})`);
   check(pl.filter((p) => ['Rayito', 'Trueno'].includes(p.robot.name) && p.nEx === 5).length === 2, 'both students are registered with 5 examples');
   check((await App(A, () => window.__olimp.App.mode)) === 'clase', 'student app is in class mode');
+  // the teacher's demo ("Hacer una muestra") never joins the class
+  {
+    const dc = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+    const DM = await dc.newPage();
+    watch(DM, 'muestra');
+    await DM.goto(BASE + '/?muestra');
+    await DM.waitForSelector('#demoTag');
+    await DM.waitForSelector('#introGo');
+    await DM.click('#introGo');
+    await DM.click('#mGo');
+    await DM.waitForSelector('.train');
+    await DM.click('#mGo');
+    await DM.waitForSelector('#botName');
+    await DM.fill('#botName', 'Muestrita');
+    await DM.press('#botName', 'Tab');
+    await sleep(4000);
+    const names = (await joined()).map((p) => p.robot.name);
+    check(!names.includes('Muestrita') && names.length === 10, `the demo tab is not in the class (${names.length} robots)`);
+    const dm = await DM.evaluate(() => ({ mode: window.__olimp.App.mode, key: Object.keys(localStorage).filter((k) => k.startsWith('olimpiadas-v2')), tag: document.querySelector('#demoTag').textContent }));
+    check(dm.mode === 'solo' && dm.key.join() === 'olimpiadas-v2-muestra' && /Modo muestra/.test(dm.tag), 'demo: solo mode, its own storage key, "Modo muestra" tag');
+    await shot(DM, 'm-00-muestra');
+    await dc.close();
+    check((await App(A, () => localStorage.getItem('olimpiadas-v2') && JSON.parse(localStorage.getItem('olimpiadas-v2')).robot.name)) === 'Rayito', 'the real robot of this computer is untouched');
+  }
+  check((await PJ.locator('#pjDemo').getAttribute('href')) === '/?muestra' && /Hacer una muestra/.test(await PJ.locator('#pjDemo').innerText()), 'the teacher strip has a labelled "Hacer una muestra" link');
+  for (const id of ['#pjHelp', '#pjSched', '#pjRobotsBtn', '#pjNew', '#pjSnd', '#pjFull', '#pjAuto']) {
+    check((await PJ.locator(id).innerText()).trim().length > 3, `strip control ${id} has a text label`);
+  }
   await A.click('.tab[data-go="clase"]');
   await B.click('.tab[data-go="clase"]');
   await sleep(1200);
@@ -289,6 +317,11 @@ try {
   await PJ.waitForSelector('.pj-aw');
   await shot(PJ, 'p-10-premios-inicio');
   const total = await App(PJ, () => ['alentador', 'graciosa', 'estratega', 'masMejoro', 'mejorDiseno', 'campeon'].filter((k) => window.__proy.P.awards && window.__proy.P.awards[k]).length);
+  await PJ.waitForFunction(() => window.__proy.P.revealed >= 1, null, { timeout: 12000 });
+  check(true, 'the first award appeared by itself, nobody clicked');
+  const r1 = await App(PJ, () => window.__proy.P.revealed);
+  await PJ.waitForFunction((n) => window.__proy.P.revealed > n, r1, { timeout: 12000 });
+  check(true, 'and the next one too (about 7 s each)');
   for (let i = 0; i < total; i++) {
     await PJ.keyboard.press('Space');
     await sleep(900);
