@@ -188,7 +188,11 @@
     finish() {
       App.S.flags.listo = true;
       App.Snd.ding();
-      App.go('entrenar');
+      // The next mission is "Pintalo y ponele nombre": stay in the Taller on the Pintar tab,
+      // unless the robot was already painted/named (or the kid chose "después").
+      const painted = App.S.flags.pintado || App.S.flags.pintarSkip;
+      if (painted) App.go('entrenar');
+      else App.go('taller', 'pintar');
     },
   };
   App.views.taller = { render };

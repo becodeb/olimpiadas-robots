@@ -61,8 +61,8 @@ try {
 
   // 1. Taller: the mission button becomes "¡Listo!"
   await page.click('#mGo');
-  await page.waitForSelector('.train');
-  check((await mission(page)).id === 'pintar', 'after ¡Listo! mission is "Pintalo"');
+  await page.waitForSelector('#botName');
+  check((await mission(page)).id === 'pintar', 'after ¡Listo! mission is "Pintalo" and the Pintar tab is open');
 
   // 2. Pintar: the mission button opens the tab; typing a name completes it
   await page.click('#mGo');

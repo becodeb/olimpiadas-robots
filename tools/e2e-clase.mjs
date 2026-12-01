@@ -53,8 +53,6 @@ async function playerSetup(page, name) {
   await page.waitForSelector('#introGo');
   await page.click('#introGo');
   await page.click('#mGo');
-  await page.waitForSelector('.train');
-  await page.click('#mGo');
   await page.waitForSelector('#botName');
   await page.fill('#botName', name);
   await page.press('#botName', 'Tab');
@@ -121,8 +119,6 @@ try {
     await DM.waitForSelector('#demoTag');
     await DM.waitForSelector('#introGo');
     await DM.click('#introGo');
-    await DM.click('#mGo');
-    await DM.waitForSelector('.train');
     await DM.click('#mGo');
     await DM.waitForSelector('#botName');
     await DM.fill('#botName', 'Muestrita');
