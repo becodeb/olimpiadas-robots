@@ -694,8 +694,9 @@
       const P = (p) => [cx + p.x * k, cy + p.y * k];
       const rs = o.zoom ? 0.95 : 1.0;
       const [rx, ry] = P(g.rv);
+      const [mx0, my0] = P(g.me);
       const sp = Math.hypot(g.rv.vx || 0, g.rv.vy || 0);
-      if (sp > 4) {
+      if (sp > 4 && !(o.pv && o.pv())) {
         ctx.save();
         ctx.strokeStyle = 'rgba(255,255,255,.85)';
         ctx.lineWidth = Math.max(2, k * 1.2);
@@ -709,6 +710,35 @@
           ctx.stroke();
         }
         ctx.restore();
+      }
+      const pv = o.pv ? o.pv() : null;
+      const fr = pv ? pv.frames[Math.max(0, Math.min(pv.frames.length - 1, pv.idx))] : null;
+      if (fr) {
+        // action preview: the real robot stays faded in place, a ghost runs the simulated path, the rival moves too
+        const ghost = (p, fl, ofl, look2, al) => drawRobot(ctx, look2, ...P(p), p.h, k * rs, { alpha: al, lift: fl & 1, grab: ofl & 2, mood: o.mood });
+        const q = P(fr.rv);
+        ghost(fr.rv, fr.rv.fl, fr.me.fl, o.rivalLook || RIVAL_LOOK, 1);
+        drawRobot(ctx, look, mx0, my0, g.me.h, k * rs, { alpha: 0.28, mood: o.mood });
+        ctx.save();
+        ctx.setLineDash([8, 7]);
+        ctx.lineWidth = Math.max(3, k * 1.3);
+        ctx.lineCap = 'round';
+        ctx.strokeStyle = 'rgba(255,255,255,.92)';
+        ctx.beginPath();
+        for (let i = 0; i <= pv.idx && i < pv.frames.length; i++) {
+          const [tx, ty] = P(pv.frames[i].me);
+          if (i) ctx.lineTo(tx, ty); else ctx.moveTo(tx, ty);
+        }
+        ctx.stroke();
+        ctx.restore();
+        ghost(fr.me, fr.me.fl, fr.rv.fl, look, 0.7);
+        const [gx, gy] = P(fr.me);
+        if (!o.noTags) {
+          const fs = Math.max(15, Math.min(30, R * 0.12));
+          label(ctx, q[0], Math.max(fs, q[1] - 14 * k), o.rivalName || 'RIVAL', '#FFFFFF', INK, fs);
+          label(ctx, gx, Math.max(fs, gy - 14 * k), 'VOS', '#FFC53D', INK, fs * 1.1);
+        }
+        return;
       }
       drawRobot(ctx, o.rivalLook || RIVAL_LOOK, rx, ry, g.rv.h, k * rs);
       const [mx, my] = P(g.me);

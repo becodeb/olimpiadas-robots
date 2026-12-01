@@ -180,7 +180,7 @@ input.name { width: 100%; max-width: 420px; border: var(--line); border-radius: 
 .left-col { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
 .train { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 26px; align-items: start; }
 .hero-card { padding: 12px; }
-.hero-card canvas { width: min(100%, calc(100vh - 280px)); min-width: 240px; aspect-ratio: 1; display: block; margin: 0 auto; }
+.hero-card canvas { width: min(100%, calc(100vh - 372px)); min-width: 240px; aspect-ratio: 1; display: block; margin: 0 auto; }
 .side-col { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .ask { display: flex; align-items: center; gap: 10px; }
 .ask canvas { width: 92px; height: 92px; flex: none; }
@@ -269,6 +269,32 @@ pre.code .k { color: #FF9CC8; } pre.code .c { color: #A39FC2; } pre.code .f { co
 .res { width: 26px; height: 26px; border-radius: 50%; border: 2.5px solid var(--ink); display: inline-grid; place-items: center; font-family: var(--f-display); font-size: 17px; background: #fff; }
 .res.w { background: var(--green); color: #fff; } .res.l { background: var(--red); color: #fff; } .res.d { background: var(--hl-soft); }
 .stamp-won { position: absolute; left: 50%; top: 42%; transform: translate(-50%, -50%) rotate(-14deg); font-family: var(--f-display); font-size: 50px; line-height: 1; color: #168050; border: 5px solid #168050; border-radius: 12px; padding: 2px 14px; background: rgba(255, 255, 255, .55); letter-spacing: .04em; pointer-events: none; white-space: nowrap; }
+
+/* ---------- action preview caption, tour and scoreboard ---------- */
+.act { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; touch-action: manipulation; }
+.act.tour-on { outline: 4px solid var(--ink); outline-offset: 4px; animation: tourpulse .7s ease-in-out infinite alternate; }
+@keyframes tourpulse { to { transform: translate(-1px, -3px) rotate(-1.2deg); } }
+.act-cap-row { display: flex; align-items: center; gap: 10px; min-height: 36px; }
+.act-cap { flex: 1; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 22px; line-height: 1.1; min-width: 0; }
+.act-cap b { font-family: var(--f-display); font-weight: 400; font-size: 27px; }
+.act-cap.faint { font-size: 18px; color: var(--ink-3); }
+.peek { position: fixed; left: 50%; top: 64px; transform: translateX(-50%) rotate(-1deg); width: min(82vw, 300px); padding: 6px; z-index: 90; pointer-events: none; }
+.peek canvas { width: 100%; aspect-ratio: 1; display: block; }
+.scoreboard { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 14px; margin: -12px -12px 10px; padding: 9px 16px 8px; background: var(--hl-soft); border-bottom: var(--line); border-radius: 22px 22px 0 0 / 14px 14px 0 0; }
+.sc { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.sc-ic { flex: none; display: grid; place-items: center; }
+.sc-t { display: flex; flex-direction: column; min-width: 0; }
+.sc-t b { font-family: var(--f-display); font-weight: 400; font-size: 38px; line-height: .95; }
+.sc-t span { font-size: 15px; line-height: 1.05; color: var(--ink-2); }
+.scoreboard.small { margin: 0; border: 2.5px solid var(--ink); border-radius: var(--blob-c); padding: 5px 12px; }
+.scoreboard.small .sc-t b { font-size: 30px; }
+.scoreboard.small .sc-t span { font-size: 14px; }
+.hud-line { display: flex; align-items: center; gap: 10px; margin-top: 3px; }
+.hud-side.b .hud-line { justify-content: flex-end; }
+.hud-line .pips { margin-top: 0; }
+.hud-bat { display: inline-flex; align-items: center; gap: 5px; font-size: 23px; line-height: 1; }
+.hud-bat .ico { flex: none; }
+.duel.big .hud-bat { font-size: 30px; }
 
 /* ---------- ring: duel ---------- */
 .duel, .replay { display: flex; flex-direction: column; gap: 12px; }
@@ -417,6 +443,17 @@ pre.code .k { color: #FF9CC8; } pre.code .c { color: #A39FC2; } pre.code .f { co
   #stickerPop { left: 10px; right: 10px; bottom: 10px; }
   .toast { top: 150px; }
   .hero-card canvas { min-width: 0; }
+  .hud { gap: 6px; }
+  .cmt { flex-wrap: wrap; }
+  .cmt p { flex: 1 1 140px; font-size: 24px; }
+  .cmt-tools { flex: 1 1 100%; justify-content: flex-end; }
+  .hud-side { gap: 5px; }
+  .hud-side canvas { width: 34px; height: 34px; }
+  .hud-line { flex-direction: column; align-items: flex-start; gap: 3px; }
+  .hud-side.b .hud-line { align-items: flex-end; }
+  .hud-bat { font-size: 17px; }
+  .scoreboard { grid-template-columns: 1fr; gap: 4px; }
+  .sc-t b { font-size: 32px; }
 }
 @media (max-width: 440px) {
   .figus { grid-template-columns: 1fr; }

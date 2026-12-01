@@ -3,7 +3,8 @@
   'use strict';
   const App = window.App, C = App.C, D = App.D, I = window.Icons;
   const { $, $$, esc, pct } = App;
-  const L = { sit: null, pending: null, anim: false, mood: 'neutral', say: null, tab: 'mapa', seed: 1, pulse: null, doubtPlayed: false };
+  const TOUR_KEY = 'olimpiadas-tour-v1';
+  const L = { pv: null, pvRaf: 0, tour: null, tourT: 0, lpT: 0, tourShown: false, sit: null, pending: null, anim: false, mood: 'neutral', say: null, tab: 'mapa', seed: 1, pulse: null, doubtPlayed: false };
 
   const TUTO_SITS = [
     { me: { x: -18, y: 0, h: 0 }, rv: { x: 22, y: 4, h: Math.PI, vx: 0, vy: 0 }, fuerza: 0.5, bat: 0.95, tl: 22 },
@@ -33,6 +34,7 @@
 
   /* ---------- the screen ---------- */
   function render() {
+    cancelPv();
     if (!L.sit) newSituation();
     const S = App.S, R = S.robot, tool = R.herramienta, m = App.model();
     const p = m.predict(L.sit.f);
@@ -49,7 +51,7 @@
     $('#v-entrenar').innerHTML = `
       <div class="train">
         <div class="left-col">
-          <div class="card tape hero-card"><canvas id="situCv" aria-label="La situación vista desde arriba"></canvas></div>
+          <div class="card tape hero-card">${App.scoreboard(L.sit.f)}<canvas id="situCv" aria-label="La situación vista desde arriba"></canvas></div>
           <div class="foot">
             <div class="tally-box" id="tallyBox">${I.tally(n, C.BUDGET)}</div>
             <div class="foot-btns">
@@ -68,18 +70,21 @@
           <div class="actions" role="group" aria-label="¿Qué tiene que hacer?">
             ${C.ACTIONS.map((A) => `<button class="act ${guessed === A.id && !L.say ? 'guessed' : ''}" data-act="${A.id}" style="--c:${A.color};--ink-c:${A.ink}" ${busy ? 'disabled' : ''}>${I.act(A.id, tool, 34)}<b>${esc(C.actionLabel(A.id, tool))}</b></button>`).join('')}
           </div>
+          <div class="act-cap-row"><div class="act-cap" id="actCap" aria-live="polite"></div><button class="link" id="tourSkip" hidden>Saltar</button></div>
           ${n < 2 && !busy ? `<div class="hint">${I.svg('arrowdoodle', 40)}<span>tocá lo que tiene que hacer</span></div>` : ''}
           ${memory}
         </div>
       </div>`;
-    D.situation($('#situCv'), L.sit, L.sit.f, R, { mood });
+    D.situation($('#situCv'), L.sit, L.sit.f, R, { mood, pv: () => L.pv });
+    setCaption(null);
     D.portrait($('#labBot'), R, { fit: 24, mood });
     $$('canvas[data-ex]').forEach((cv) => {
       const e = S.examples.find((x) => x.id === +cv.dataset.ex);
       if (e && e.g) D.situation(cv, e.g, e.f, R, { noTags: true, zoom: true });
     });
     App.wireLocks($('#v-entrenar'));
-    $$('[data-act]').forEach((b) => b.addEventListener('click', () => teach(b.dataset.act, b)));
+    $$('[data-act]').forEach(wireAction);
+    $('#tourSkip').addEventListener('click', () => endTour());
     $('#otherSit').addEventListener('click', () => { App.Snd.click(); L.say = null; L.mood = 'neutral'; newSituation(); render(); });
     $('#seeBrain').addEventListener('click', () => App.openBrain());
     $$('[data-mem]').forEach((b) => b.addEventListener('click', () => enlarge(+b.dataset.mem)));
@@ -95,6 +100,183 @@
     }
     if (full) $('#fullOpen').addEventListener('click', () => App.openBrain('ejemplos'));
     if (mood === 'doubt' && !L.anim && !L.doubtPlayed) { App.Snd.doubt(); L.doubtPlayed = true; }
+    if (!L.tourShown && !n && !busy && !tourSeen()) {
+      L.tourT = setTimeout(startTour, 700);
+    }
+  }
+
+  /* ---------- action previews: hover / focus / long-press, and the first-time tour ---------- */
+  const CAPTION = {
+    empujar: 'va derecho y empuja con todo',
+    rodear: 'da la vuelta y lo ataca de costado',
+    esquivar: 'salta al costado y lo deja pasar',
+    centro: 'vuelve al medio, lejos del borde',
+    esperar: 'se planta firme y no se mueve',
+    pala: 'mete la pala abajo y lo levanta',
+    brazo: 'lo agarra con la pinza',
+    paragolpes: 'golpe fuertísimo de frente',
+  };
+  const captionKey = (a) => (a === 'herramienta' ? App.S.robot.herramienta : a);
+  const touchOnly = () => !!(window.matchMedia && window.matchMedia('(hover: none)').matches);
+  function setCaption(a) {
+    const el = $('#actCap');
+    if (!el) return;
+    if (!a) {
+      el.className = 'act-cap faint';
+      el.textContent = touchOnly() ? 'Mantené apretado un botón para ver qué hace' : 'Pasá el mouse por un botón para ver qué hace';
+      return;
+    }
+    const tool = App.S.robot.herramienta;
+    el.className = 'act-cap';
+    el.innerHTML = `${I.act(a, tool, 26)}<b>${esc(C.actionLabel(a, tool))}:</b><span>${esc(CAPTION[captionKey(a)])}</span>`;
+  }
+  function paintSitu() {
+    ['#situCv', '#peekCv'].forEach((sel) => {
+      const cv = $(sel);
+      if (cv && cv._paint) cv._paint();
+    });
+  }
+  /* On a phone the situation scrolls out of view while a finger holds a button: float a copy of it. */
+  function showPeek() {
+    if ($('#peek')) return;
+    const d = document.createElement('div');
+    d.id = 'peek';
+    d.className = 'peek card';
+    d.innerHTML = '<canvas id="peekCv" aria-hidden="true"></canvas>';
+    document.body.appendChild(d);
+    D.situation($('#peekCv'), L.sit, L.sit.f, App.S.robot, { pv: () => L.pv });
+  }
+  function hidePeek() {
+    const d = $('#peek');
+    if (d) d.remove();
+  }
+  function cancelPv() {
+    if (L.pvRaf) cancelAnimationFrame(L.pvRaf);
+    L.pvRaf = 0;
+    L.pv = null;
+    hidePeek();
+    clearTimeout(L.tourT);
+    L.tour = null;
+    const root = $('#v-entrenar');
+    if (root) delete root.dataset.tour;
+  }
+  function stopPreview() {
+    if (L.pvRaf) cancelAnimationFrame(L.pvRaf);
+    L.pvRaf = 0;
+    if (!L.pv) return;
+    L.pv = null;
+    hidePeek();
+    const cv = $('#situCv');
+    if (cv) { delete cv.dataset.pv; delete cv.dataset.pvFrame; }
+    paintSitu();
+  }
+  /* Plays the simulated 1.6 s of `a` on the situation canvas. o: { once, rate, onEnd }. Loops while hovered. */
+  function startPreview(a, o) {
+    o = o || {};
+    stopPreview();
+    const cv = $('#situCv');
+    if (!cv || !L.sit || L.anim) return;
+    const frames = C.previewAction(L.sit, a, App.S.robot);
+    const pv = { action: a, frames, idx: 0 };
+    L.pv = pv;
+    cv.dataset.pv = a;
+    setCaption(a);
+    const rc = cv.getBoundingClientRect();
+    if (o.touch && (rc.top < 60 || rc.bottom > window.innerHeight)) showPeek();
+    const last = frames.length - 1;
+    if (D.reduced()) {
+      pv.idx = last;
+      cv.dataset.pvFrame = last;
+      paintSitu();
+      if (o.once && o.onEnd) setTimeout(() => L.pv === pv && o.onEnd(), 1400);
+      return;
+    }
+    const dur = last / 30, rate = o.rate || 1, t0 = performance.now();
+    const tick = (now) => {
+      if (L.pv !== pv) return;
+      const el = ((now - t0) / 1000) * rate;
+      if (o.once && el >= dur + 0.1 * rate) { L.pvRaf = 0; return o.onEnd && o.onEnd(); }
+      const tt = o.once ? Math.min(el, dur) : Math.min(el % (dur + 0.6), dur);
+      const idx = Math.min(last, Math.floor(tt * 30));
+      if (idx !== pv.idx) { pv.idx = idx; cv.dataset.pvFrame = idx; paintSitu(); }
+      L.pvRaf = requestAnimationFrame(tick);
+    };
+    paintSitu();
+    L.pvRaf = requestAnimationFrame(tick);
+  }
+  function hoverStart(a, touch) {
+    if (L.anim || L.pending) return;
+    if (L.tour) endTour(true);
+    startPreview(a, { touch });
+  }
+  function hoverStop() {
+    if (L.tour) return;
+    stopPreview();
+    setCaption(null);
+  }
+  function wireAction(b) {
+    const a = b.dataset.act;
+    b.addEventListener('click', () => {
+      if (b._lp) { b._lp = false; return; } // a long press only shows the preview: it must not teach
+      endTour(true);
+      stopPreview();
+      teach(a, b);
+    });
+    b.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse' && !b.disabled) hoverStart(a); });
+    b.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') hoverStop(); });
+    b.addEventListener('focus', () => { if (b.matches(':focus-visible')) hoverStart(a); });
+    b.addEventListener('blur', hoverStop);
+    b.addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'mouse') return;
+      b._lp = false;
+      clearTimeout(L.lpT);
+      L.lpT = setTimeout(() => { b._lp = true; hoverStart(a, true); }, 350);
+    });
+    const release = (e) => {
+      if (e.pointerType === 'mouse') return;
+      clearTimeout(L.lpT);
+      if (b._lp) hoverStop();
+    };
+    b.addEventListener('pointerup', release);
+    b.addEventListener('pointercancel', release);
+    b.addEventListener('contextmenu', (e) => e.preventDefault());
+  }
+  function tourSeen() {
+    try { return !!localStorage.getItem(TOUR_KEY); } catch (e) { return false; }
+  }
+  function startTour() {
+    const root = $('#v-entrenar');
+    if (App.view !== 'entrenar' || !$('#situCv') || App.S.examples.length || L.anim || L.pending) return;
+    try { localStorage.setItem(TOUR_KEY, '1'); } catch (e) { L.tourShown = true; /* storage blocked: once per page load */ }
+    L.tour = { i: 0 };
+    root.dataset.tour = 'on';
+    $('#tourSkip').hidden = false;
+    const say = $('.say', root);
+    if (say) say.textContent = '¡Mirá lo que sé hacer!';
+    tourStep();
+  }
+  function tourStep() {
+    const t = L.tour;
+    if (!t) return;
+    $$('.act.tour-on').forEach((x) => x.classList.remove('tour-on'));
+    if (t.i >= C.ACTIONS.length) return endTour();
+    const a = C.ACTIONS[t.i].id;
+    const b = $(`[data-act="${a}"]`);
+    if (b) b.classList.add('tour-on');
+    startPreview(a, { once: true, rate: 1.25, onEnd: () => { if (L.tour === t) { t.i++; tourStep(); } } });
+  }
+  /* Ends the tour. `quiet` = the user took over (hover, click): leave the preview to them. */
+  function endTour(quiet) {
+    clearTimeout(L.tourT);
+    if (!L.tour) return;
+    L.tour = null;
+    const root = $('#v-entrenar');
+    delete root.dataset.tour;
+    $$('.act.tour-on').forEach((x) => x.classList.remove('tour-on'));
+    $('#tourSkip').hidden = true;
+    const say = $('.say', root);
+    if (say && !L.say) say.textContent = '¿Qué hago acá?';
+    if (!quiet) { stopPreview(); setCaption(null); }
   }
 
   function enlarge(id) {
@@ -335,6 +517,6 @@ ${lines.join('\n')}
   };
 
   App.Train = { state: L, render, teachFrom(sit, a) { return { id: App.S.nextId++, f: sit.f.slice(), a, g: { me: sit.me, rv: sit.rv } }; }, newSituation };
-  App.views.entrenar = { render, leave() { L.anim = false; L.say = null; L.mood = 'neutral'; } };
+  App.views.entrenar = { render, leave() { cancelPv(); L.anim = false; L.say = null; L.mood = 'neutral'; } };
   window.addEventListener('resize', () => { if (!$('#sheet').hidden && L.tab === 'mapa') drawMap($('#mapCv'), App.model()); });
 })();

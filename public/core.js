@@ -793,12 +793,13 @@
     let seen = 0;
     const snap = (n) => {
       const [A, B] = m.bots;
+      const fl = (b) => (b.liftT > 0 ? 1 : 0) | (b.grabT > 0 ? 2 : 0) | (b.burstT > 0 ? 4 : 0) | (b.out ? 8 : 0) | (b.dodgeT > 0 ? 16 : 0);
       const evs = m.events.slice(seen).map((e) => ({ type: e.type, who: e.who, t: r2(e.t - t0) }));
       seen = m.events.length;
       frames.push({
         t: r3(n / 60),
-        me: { x: r2(A.x), y: r2(A.y), h: r3(A.h), out: A.out },
-        rv: { x: r2(B.x), y: r2(B.y), h: r3(B.h), out: B.out },
+        me: { x: r2(A.x), y: r2(A.y), h: r3(A.h), out: A.out, fl: fl(A) },
+        rv: { x: r2(B.x), y: r2(B.y), h: r3(B.h), out: B.out, fl: fl(B) },
         bat: r3(A.bat),
         events: evs,
       });

@@ -232,6 +232,15 @@
       return `<span class="see${hot}" title="${esc(F.label)}">${ico}<span>${E.word(f[i])}</span></span>`;
     }).join('');
   };
+  /* Big battery + pie clock: the two variables that matter most, each with a tiny "why it matters" line. */
+  App.scoreboard = function (f, o) {
+    o = o || {};
+    const bat = f[6], sec = Math.ceil(f[7] * C.ROUND_TIME - 1e-6), sz = o.small ? 34 : 46, I = window.Icons;
+    return `<div class="scoreboard ${o.small ? 'small' : ''}" role="group" aria-label="Batería y tiempo">
+      <div class="sc"><span class="sc-ic">${I.bigBattery(bat, sz)}</span><div class="sc-t"><b class="num">${pct(bat)} %</b><span>Pila baja: empuja más flojo</span></div></div>
+      <div class="sc"><span class="sc-ic">${I.pie(f[7], sz)}</span><div class="sc-t"><b class="num">${sec} s</b><span>Si se acaba, gana el del centro</span></div></div>
+    </div>`;
+  };
   App.wireLocks = function (root) {
     App.$$('[data-lock]', root).forEach((b) => b.addEventListener('click', () => {
       const F = C.FEATURES[+b.dataset.lock];

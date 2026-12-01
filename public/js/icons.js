@@ -66,6 +66,22 @@
     const col = level < 0.35 ? '#E5484D' : '#30A46C';
     return `<svg class="ico" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="2.4" y="6.8" width="17" height="10.6" rx="2.4"/><path d="M21.8 10v4"/><rect x="4.7" y="9" width="${w.toFixed(1)}" height="6.2" rx="1" fill="${col}" stroke="none"/></svg>`;
   }
+  /* Scoreboard pieces: a big battery that empties (green -> yellow -> red) and a pie clock. */
+  const levelColor = (v) => (v < 0.3 ? '#E5484D' : v < 0.6 ? '#FFC53D' : '#30A46C');
+  function bigBattery(level, size) {
+    const s = size || 56, v = Math.max(0, Math.min(1, level)), w = Math.max(2, 36 * v);
+    return `<svg class="ico big-bat" width="${s * 1.4}" height="${s}" viewBox="0 0 42 30" fill="none" stroke="#2A2833" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Batería ${Math.round(v * 100)} por ciento"><rect x="2" y="4" width="34" height="22" rx="4.5" fill="#fff"/><path d="M39.2 11v8" stroke-width="3.6"/><rect x="4.4" y="6.4" width="${(w * 0.9).toFixed(1)}" height="17.2" rx="2.4" fill="${levelColor(v)}" stroke="none"/></svg>`;
+  }
+  function pie(frac, size) {
+    const s = size || 56, v = Math.max(0, Math.min(1, frac)), r = 12, c = 15;
+    let slice = '';
+    if (v >= 0.999) slice = `<circle cx="${c}" cy="${c}" r="${r}" fill="#7FB6FF" stroke="none"/>`;
+    else if (v > 0.004) {
+      const a = -Math.PI / 2 + v * Math.PI * 2, x = c + r * Math.cos(a), y = c + r * Math.sin(a);
+      slice = `<path d="M${c} ${c}L${c} ${c - r}A${r} ${r} 0 ${v > 0.5 ? 1 : 0} 1 ${x.toFixed(2)} ${y.toFixed(2)}Z" fill="#7FB6FF" stroke="none"/>`;
+    }
+    return `<svg class="ico big-pie" width="${s}" height="${s}" viewBox="0 0 30 30" fill="none" stroke="#2A2833" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Quedan ${Math.round(v * 25)} segundos"><circle cx="${c}" cy="${c}" r="${r + 0.4}" fill="#fff"/>${slice}<circle cx="${c}" cy="${c}" r="${r + 0.4}"/><path d="M15 1.2v2.4"/></svg>`;
+  }
   /* Action icon: the tool slot shows the real tool. */
   function act(id, tool, size, cls) {
     const k = id === 'herramienta' ? tool || 'pala' : id;
@@ -87,5 +103,5 @@
     }
     return `<svg class="tally" width="${groups * gw}" height="32" viewBox="0 0 ${groups * gw} 32" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" role="img" aria-label="${n} de ${max || 25}">${out}</svg>`;
   }
-  window.Icons = { svg, battery, act, tally, names: Object.keys(P) };
+  window.Icons = { svg, battery, bigBattery, pie, levelColor, act, tally, names: Object.keys(P) };
 })();
