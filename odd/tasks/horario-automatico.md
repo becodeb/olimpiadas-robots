@@ -22,6 +22,11 @@ always finish by 13:40 (or 2 min before); kids may continue alone; times editabl
   torero (waits near the edge, dodges when attacked) so a push-only robot usually loses the first time;
   "corregí" mission/CTA appears only after a lost duel or a lost round, opening that exact moment;
   a clean win celebrates and moves on (replay optional). Same rule for league, classmates and Copa.
+- Battery must matter (user 2026-12-01): drain by effort (idle ~0, driving low, pushing in contact high,
+  tool use a big chunk, embestida the most), persists across the duel's rounds; chica ≈ 25 s of nonstop
+  pushing, grande ≈ 50 s. Below 20 % the robot gets slow/weak; at 0 it barely moves. In the ring: big
+  battery bar per robot, small battery over each robot (red + blinking when low), tired face,
+  commentator lines. Rebalance machine rivals and keep duels resolving (fewer timeouts).
 
 ## Route / TDD
 Delegated direct (server + projector + student app). TDD off; RDD off.
@@ -32,6 +37,7 @@ Queued after `acciones-claras` (same files: proyector.js, copa.js).
 - [ ] H2 Teacher panel timeline/recommendation/editor + auto awards
 - [ ] H3 Demo mode in the student app
 - [ ] H4 Chispa as a beatable-but-tricky sparring + correction only after losses
+- [ ] H6 Battery that must be rationed + visible in the ring + rival rebalance
 - [ ] H5 Deploy and live check
 
 ## Progress
